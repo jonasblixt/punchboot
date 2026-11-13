@@ -717,15 +717,32 @@ static void test_what_a_boot_does_not_have(void **state)
 }
 
 /* pb's status is the core's to collect (F-248): the handover writes the
- * bits it is given (boot.md 5.6) */
+ * bits it is given (boot.md 5.6). The next stage's names for them are
+ * pb_handover.h's, with the bits boot.md 5.6 and D-050 give them: fixed
+ * like the layout */
 static void test_status_is_the_cores(void **state)
 {
     (void)state;
 
+    assert_int_equal(PB_HANDOVER_STATUS_WATCHDOG_NOT_ARMED, 1u << 0);
+    assert_int_equal(PB_HANDOVER_STATUS_BOARD_DEGRADED, 1u << 1);
+
     add_app();
     assert_int_equal(boot_handover_generic_init(&cfg_app), PB_OK);
 
-    info.status = 0x00000003;
+    /* Nothing to report */
+    assert_int_equal(prepare(), PB_OK);
+    assert_int_equal(le32(pbs_structure() + PB_OFF_STATUS), 0);
+
+    info.status = BOOT_INFO_STATUS_WATCHDOG_NOT_ARMED;
+    assert_int_equal(prepare(), PB_OK);
+    assert_int_equal(le32(pbs_structure() + PB_OFF_STATUS), PB_HANDOVER_STATUS_WATCHDOG_NOT_ARMED);
+
+    info.status = BOOT_INFO_STATUS_BOARD_DEGRADED;
+    assert_int_equal(prepare(), PB_OK);
+    assert_int_equal(le32(pbs_structure() + PB_OFF_STATUS), PB_HANDOVER_STATUS_BOARD_DEGRADED);
+
+    info.status = BOOT_INFO_STATUS_WATCHDOG_NOT_ARMED | BOOT_INFO_STATUS_BOARD_DEGRADED;
     assert_int_equal(prepare(), PB_OK);
     assert_int_equal(le32(pbs_structure() + PB_OFF_STATUS), 3);
 }
