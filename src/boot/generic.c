@@ -52,7 +52,7 @@ _Static_assert(HO_SIZE <= UINT32_MAX && HO_BASE <= UINTPTR_MAX &&
                "The region of the generic handover wraps or is above what the arch can address");
 
 /* pb's structure has room for this build's version (boot.md 5.4). That the
- * keystore's keys fit it is checked where the keystore is made (Makefile) */
+ * trust anchors fit it is checked where they are generated (Makefile) */
 _Static_assert(sizeof(PB_VERSION) <= sizeof(((struct pb_handover_info *)0)->version),
                "PB_VERSION has no room in struct pb_handover_info");
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "pb's block is little-endian");
