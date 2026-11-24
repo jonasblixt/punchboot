@@ -430,6 +430,12 @@ its `jump`. Both prepares are part of a candidate's attempt (2). A delivery that
 some handovers says so in its `takes`, and the core refuses a board whose two don't go together
 when the boot is set up (OP-TEE, 5.7).
 
+Every entry lies in a part of the image, in bytes the payload's hash covers (D-074,
+`security.md` 4.1, 4.2). A `prepare` refuses the part a jump goes into (the kernel, BL31, a BL32
+the board names, the generic entry) when it is missing or shorter than what the jump reads
+there, and a device tree part the board names that is smaller than a device tree's header. A
+release started such an image; an empty part nothing jumps to is still accepted.
+
 ### 5.2 Handover : image (Linux, Xen) [optional, CONFIG_BOOT_LINUX]
 
 The Linux boot protocol, which Xen follows too (`boot/image.h`).

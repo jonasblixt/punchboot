@@ -85,7 +85,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-064 | The drivers' contracts (drafts)                  | Closed by D-065 to D-073                           |
 | D-065 | `drivers.md`, the first answers                  | In force                                           |
 | D-066 | `drivers.md` is reviewed                         | In force; Open (5), which drivers have a `stop`,   |
-|       |                                                  | is taken as accepted                               |
+|       |                                                  | is confirmed (2026-11-24)                          |
 | D-067 | `bio.md`, the review                             | Narrowed by D-068 (the uncommented items)          |
 | D-068 | `bio.md`, the uncommented items                  | In force                                           |
 | D-069 | `bio.md`: an erase counts blocks                 | In force; the installed table decided by D-093     |
@@ -93,7 +93,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-071 | `crypto.md` is reviewed                          | In force                                           |
 | D-072 | `usb.md` is reviewed                             | Narrowed by D-090 (USB 2.0's standard requests)    |
 | D-073 | The drivers' contracts, the final read           | In force                                           |
-| D-074 | An entry in an empty part is refused             | Waits for review                                   |
+| D-074 | An entry in an empty part is refused             | In force; reviewed (2026-11-24), `boot.md` 5.1     |
 | D-075 | The decisions have an index                      | In force                                           |
 | D-076 | Named commands, declared anywhere and listed     | In force                                           |
 | D-077 | The platform describes the SoC, the core shows it | In force                                          |
