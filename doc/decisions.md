@@ -104,7 +104,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-081 | `BOOT_AB_DRIVER` is gone                         | In force                                           |
 | D-082 | The RAM log has every level, unsynchronized      | In force                                           |
 | D-083 | The board's keys are its `makefile.mk`'s         | In force                                           |
-| D-084 | The platform's open questions, answered          | In force                                           |
+| D-084 | The platform's open questions, answered          | Narrowed by D-099 (the watchdog's time-out)        |
 | D-085 | Unrevocable keys, board functions, OP-TEE        | In force; reviewed                                 |
 | D-086 | The software crypto backend is the core's        | In force; its Open (1) closed by D-092             |
 | D-087 | A build may forbid every fuse write              | In force: the EVK must never write fuses           |
@@ -119,6 +119,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-096 | The keys' names: ROTPK and trust anchor          | In force                                           |
 | D-097 | F-447 doesn't gate 3.0.0                         | In force; changes D-092's list                     |
 | D-098 | The working records leave the repository         | In force                                           |
+| D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2394,3 +2395,19 @@ moves out, and that one moves one level up, so that "dev" can be removed.
   they aren't in master's history. What master had until then (`doc/dev/`, to 2026-10-28)
   stays in its history.
 - **Not decided:** a public roadmap (possibly, later).
+
+## D-099: The i.MX WDOG's time-out stays n + 0.5 s (2026-11-24)
+
+From the review of 3.0.0's release notes. D-084 landed "the watchdog's time-out is exact": on
+the i.MX6UL, 8M and RT a `CONFIG_WATCHDOG_TIMEOUT` of n s became n s, where every release ran
+n + 0.5 s (the WDOG's time-out is 0.5 s + WT * 0.5 s, and the driver writes WT = 2n). That
+change is dropped: the driver gets no special treatment for the half second, and n + 0.5 s
+is accepted, as released. A board with 5 s gives the next stage 5.5 s to take the watchdog
+over, as before.
+
+- **`imx_wdog_init()` writes WT = 2n again.** Kconfig's help already said n + 0.5 s, and the
+  simple target's bench expects 30.5 s on the RT1060.
+- **What stays of the same work**: a time-out that doesn't fit WT's eight bits is the longest
+  one, 128 s, where a release wrapped it into a short one; `CONFIG_WATCHDOG_TIMEOUT`'s range,
+  1 to 127.
+- The 8X is as it was: its SCFW takes milliseconds, and n s is n s there.
