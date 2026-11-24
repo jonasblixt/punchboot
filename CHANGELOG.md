@@ -36,9 +36,13 @@ Before authentication, on a locked device:
 
 Partitions:
 
-- A partition the board hides answers `NOT_FOUND` to every command. No board in the tree hides
-  one (D-058).
-- A stream offset inside a block is `INVALID_ARGUMENT`. It was rounded down (D-058).
+- A board can hide a partition from the host. Such a partition isn't in the partition table
+  the device sends, as before, and now every command that names it by its UUID answers
+  `NOT_FOUND`, as if it didn't exist. Before, those commands still reached it. No board in
+  the tree hides a partition (D-058).
+- A stream read or write whose offset isn't a multiple of the partition's block size answers
+  `INVALID_ARGUMENT`. Before, the offset was rounded down to the start of its block without
+  a word, and the data was read or written there (D-058).
 - An erase needs the partition to be writable, as a write does, and answers `IO_ERROR`
   without. A count of 0 still erases nothing and answers OK.
 - The device a partition table is on can't be written as a whole, with any kind of table: its
