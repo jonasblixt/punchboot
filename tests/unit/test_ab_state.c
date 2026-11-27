@@ -941,9 +941,10 @@ static void test_backup_repair_erases_the_backup_only(void **state)
 }
 
 /* bio.md 2.3 (F-283): the state asks the device's block size and assumes
- * none. Its 512 bytes are two blocks of 256 and a part of one of 4 KiB:
- * every block it is in is erased before it is written, the state is written
- * and found again, and the rest of a larger block is zeros (bio.md 3.2) */
+ * none. Its 512 bytes are two blocks of 256 and a part of one of 4 KiB: its
+ * partition, four blocks, is erased whole before it is written (a device
+ * may erase only in units of several blocks), the state is written and
+ * found again, and the rest of a larger block is zeros (bio.md 3.2) */
 static void test_state_in_blocks_of_another_size(void **state)
 {
     static const size_t block_sizes[] = { 256, 4096 };
@@ -952,6 +953,7 @@ static void test_state_in_blocks_of_another_size(void **state)
     for (size_t i = 0; i < ARRAY_SIZE(block_sizes); i++) {
         const size_t bs = block_sizes[i];
         const size_t blocks = (sizeof(struct pb_boot_state) + bs - 1) / bs;
+        const size_t part_blocks = 4;
         const lba_t primary = 30;
         const lba_t backup = 34;
         struct fixture nor = { .disk = ramdisk_new_block_size(64, bs) };
@@ -983,8 +985,8 @@ static void test_state_in_blocks_of_another_size(void **state)
 
         assert_int_equal(erased[0], primary);
         assert_int_equal(erased[1], backup);
-        assert_int_equal(erased_blocks[0], blocks);
-        assert_int_equal(erased_blocks[1], blocks);
+        assert_int_equal(erased_blocks[0], part_blocks);
+        assert_int_equal(erased_blocks[1], part_blocks);
 
         /* What follows the state in its last block was written as zeros */
         for (size_t n = sizeof(struct pb_boot_state); n < blocks * bs; n++)

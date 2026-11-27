@@ -80,9 +80,12 @@ static int pb_boot_state_defaults(struct pb_boot_state *state)
     return PB_OK;
 }
 
-/* NOR flash only clears bits when it is written: erase the state's blocks
- * first. How many they are is the device's to say (bio.md 2.3): the state is
- * 512 bytes, a part of one block or several. bio_write() pads the last one */
+/* NOR flash only clears bits when it is written: erase the state's
+ * partition first, all of it. The state is 512 bytes, a part of one block,
+ * but the device may erase only in units of several blocks (the MCX N's
+ * flash, 4 KiB blocks in 8 KiB sectors), and an erase of less than its unit
+ * is refused (bio.md 3.3); the partition is the board's, whole units.
+ * bio_write() pads the last block */
 static int pb_boot_state_write(bio_dev_t part)
 {
     /* A handle that isn't one answers an error, not flags (F-406) */
@@ -92,13 +95,13 @@ static int pb_boot_state_write(bio_dev_t part)
         return flags;
 
     if (flags & BIO_FLAG_ERASE_BEFORE_WRITE) {
-        ssize_t block_size = bio_block_size(part);
+        int64_t blocks = bio_get_no_of_blocks(part);
         int rc;
 
-        if (block_size <= 0)
+        if (blocks <= 0)
             return -PB_ERR_PARAM;
 
-        rc = bio_erase(part, 0, div_round_up(sizeof(struct pb_boot_state), (size_t)block_size));
+        rc = bio_erase(part, 0, (size_t)blocks);
 
         if (rc != PB_OK)
             return rc;
