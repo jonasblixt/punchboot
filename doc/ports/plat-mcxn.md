@@ -147,15 +147,112 @@ reads the torn slot without a fault and copies it again. A J-Link reset during t
 
 ## 4. Security
 
-**Not yet in the code (the MCX N port):** all of section 4 of `platform.md`.
+### 4.1 The life cycle and the configuration (`plat_slc`)
 
-- `plat_rot` doesn't revoke: `read_key_status` reports every key of the board's active and
-  `revoke_key` returns -PB_ERR_NOT_SUPPORTED, as `platform.md` 4.1 has it for a SoC whose
-  revocation pb doesn't support yet. The ROM's RoT keys and their revocation are in CMPA and CFPA
-  (SRM 9.4).
-- `plat_slc` has no `read_status`: no life cycle, command mode is open (`system.md` 4).
-- `plat_lockdown()` locks nothing yet. To come: the flash remap (NPX `REMAP`, `REMAPLK`, SRM
-  24.6.1.5), the flash's access control, the debug access.
+The SoC's life cycle is the OTP's `LC_STATE` (SRM 5.1.3, Table 11), which only the ROM and the
+ROM's OTP functions write. The configuration the ROM boots by is in two pages of bank 0's IFR0
+(SRM 9.4, RM 8.5), flash and not OTP:
+
+- **The CMPA**, the Customer Manufacturing Programmable Area, 512 bytes at 0x0100_4000: the boot
+  configuration, `SECURE_BOOT_CFG` and the RoT key table hash (`RKTH`). Rewritable in Develop;
+  the ROM seals it with a CMAC when the life cycle leaves Develop, and it is frozen after
+  (SRM 5.1.4.1).
+- **The CFPA**, the Customer Field Programmable Area, a ping page at 0x0100_0000 and a pong page
+  at 0x0100_2000, 512 bytes each: the RoT keys' revocation (`SECBOOT_FLAGS`), the image key's,
+  the firmware version floors, the flash's access control. Writable in every customer state.
+  The ROM boots by the valid page with the higher page version and writes the other one
+  (`ffr_infield_page_write`, SRM 6.2.2.14); it computes the page's CMAC at the next reset.
+
+Every value the CMPA holds has an OTP variant, which overrides it (SRM Table 190). pb writes no
+OTP word: the configuration is the CMPA's and the CFPA's words, and the OTP stays as the
+factory left it, but for `LC_STATE` once locking is in the code.
+
+| `LC_STATE` (OTP)                     | The CMPA          | pb's state (`system.md` 4) |
+| ------------------------------------ | ----------------- | -------------------------- |
+| Develop, 0x03                        | Erased, or no     | `NOT_CONFIGURED`           |
+|                                      | header (0x5963)   |                            |
+| Develop, 0x03                        | Its header        | `CONFIGURATION`            |
+| Develop2 0x07, In-field 0x0F,        | Sealed            | `CONFIGURATION_LOCKED`     |
+| In-field Locked 0xCF                 |                   |                            |
+| Field Return OEM, 0x1F               |                   | `EOL`                      |
+| Another value, or `ELS_OTP_LC_STATE` |                   | Unknown: a read failure,   |
+| and its duplicate differ             |                   | no boot (`system.md` 4)    |
+
+`read_status` reads `LC_STATE` from SYSCON `ELS_OTP_LC_STATE` and `ELS_OTP_LC_STATE_DP` (SRM
+11.4.1.117), which must agree, and the CMPA's header from its word 0 (bits 31:16). A CFPA whose
+`CFPA_LC_STATE` (word 0, bits 7:0) isn't 0 makes the ROM act on that state instead, without the
+OTP (AN14162 Rev. 4.0, sections 1 and 7; SPSDK's description of the field): `read_status` reads
+that state then, as the ROM does.
+
+**The fuse index** (`include/plat/mcxn/mcxn.h`): a word of a page, the CMPA's or the CFPA's.
+
+| Macro                | The word                                                        |
+| -------------------- | --------------------------------------------------------------- |
+| `MCXN_FUSE_CMPA(w)`  | Word w of the CMPA, at 0x0100_4000 + 4w                         |
+| `MCXN_FUSE_CFPA(w)`  | Word w of the CFPA's newer page                                 |
+| `MCXN_FUSE_SRK(n)`   | Word n of the RKTH: `MCXN_FUSE_CMPA(0x18 + n)`, n from 0 to 7   |
+|                      | (SHA-256, P-256 keys). The hash's bytes in their order, as      |
+|                      | SPSDK writes them: its first byte at 0x0100_4060                |
+
+- **An erased page reads as 0**, every word. Erased flash is all ones, and the core's check
+  that a word has no bit its value lacks (`slc.c`, D-094) would refuse every one; the ROM
+  ignores a page without its header, as it does a page of zeros (the IFR map, the CMPA's and
+  the CFPA's header). Once a page holds a written word, its words read as they are.
+- **A write is a page.** `fuse_write` reads the page (zeros for an erased one), sets the value's
+  bits in the word and writes the page back through the ROM: the CMPA with
+  `ffr_cust_factory_page_write`, `seal_part` false and its CMAC 0 (RM 8.5, for Develop), the
+  CFPA with `ffr_infield_page_write` and its page version one higher (1 after an erased page).
+  Then it reads the word back (`platform.md` 4.2, D-092). A word doesn't lose bits: the core
+  only sets them (`slc.c`).
+- **Words pb never writes**, refused with -PB_ERR_PARAM before anything is read: on both pages
+  the CRC32 (0x1EC) and the CMAC (0x1F0 to 0x1FF), which the ROM computes; the CFPA's word 1,
+  its page version, whose bits 31:24 (`IMG_UPD`, `CMPA_UPD`, `DICE_UPD`) make the ROM rewrite a
+  CMAC or burn `LC_STATE` at the next boot (SRM Table 200); and a CFPA word 0 with
+  `CFPA_LC_STATE` other than 0 or its inverse other than 0xff, which moves the life cycle
+  without the OTP and may brick the device (SPSDK's CFPA description of the field).
+- **The board's order.** The ROM ignores the CMPA until its header is set ("after this header
+  is set, all non-zero values will take effect", the IFR map). A board lists the CFPA's words
+  first, the CMPA's next and the CMPA's word 0, with the header, last: a configuration a reset
+  ends half way leaves the ROM's secure boot off, and `slc configure` again completes it.
+- **Before the configuration, a signed pb.** With `SEC_BOOT_EN` set the ROM boots only an image
+  it verifies (SRM 9.2.1). A pb that isn't signed for the board's RKTH is refused at the next
+  reset, and the ROM falls through to its ISP (RM Table 246).
+- **The ROM's flash driver:** the table at 0x1303_FC00 (SRM 6.2.1), `flashDriver` its fifth
+  word, the functions in the order of NXP's `fsl_flash.c` (MCXN947 SDK, `flash_driver_interface_t`).
+  `flash_init` and `ffr_init` before the first call. It drives the same FMU as `nxp_msf1`
+  (section 3), never at the same time.
+- **It runs on pb's stack**, and the ROM's documents give no size for it. `slc configure` from
+  command mode went 9144 bytes deep (PoEtato board 1, 2026-11-28: a 32 KiB stack painted over
+  SWD, the lowest word overwritten), pb's own part of it 144 bytes. With PoEtato's 4 KiB the
+  first call overran `MSPLIM`: a STKOF UsageFault, escalated to a HardFault, then WWDT0's reset;
+  nothing was written. `ifr_rom.c` refuses to build with `CONFIG_STACK_SIZE_KiB` below 12.
+- `set_configuration_locked` and `set_eol`: none, -PB_ERR_NOT_SUPPORTED. **Not yet in the code
+  (the MCX N port):** locking (`CMPA_UPD` 0b101 or 0b110, or `otp_program` of `LC_STATE`, SRM
+  5.1.4.1) and EOL (Field Return OEM, SRM 5.1.5), with a product's provisioning procedure.
+- Command mode is open in `NOT_CONFIGURED` and `CONFIGURATION` (`system.md` 4).
+
+- **The ROM writes the CFPA too.** After a boot whose image it refused it counts the failure in
+  `ERR_AUTH_FAIL_COUNT` (0x60): a new page, a version higher, at a later boot (PoEtato board 1,
+  2026-11-28: four refusals, versions 2 to 5). pb's write starts from the newer page, so the
+  ROM's counters carry over, and takes the version after the ROM's.
+
+**To verify on board 1:** `ELS_OTP_LC_STATE` with a `CFPA_LC_STATE` written (whether it shows the
+OTP's state or the CFPA's).
+
+### 4.2 Key revocation (`plat_rot`)
+
+**Not yet in the code (the MCX N port):** `plat_rot` doesn't revoke: `read_key_status` reports
+every key of the board's active and `revoke_key` returns -PB_ERR_NOT_SUPPORTED, as `platform.md`
+4.1 has it for a SoC whose revocation pb doesn't support yet. The ROM's four RoT keys are
+revoked in the CFPA's `SECBOOT_FLAGS` (SRM Table 201), the same page write as 4.1.
+
+### 4.3 Lockdown
+
+**Not yet in the code (the MCX N port):** `plat_lockdown()` locks nothing yet. To come: the flash
+remap (NPX `REMAP`, `REMAPLK`, SRM 24.6.1.5), the flash's access control, the debug access, and
+the CMPA and CFPA (`ffr_lock`, SRM 6.2.2.9). **Open:** `ffr_lock` holds until a power-on or
+brown-out reset, not until the next reset, so a warm reset into command mode couldn't revoke a key
+or configure (`platform.md` 4.4 has the lock until the next reset).
 
 ## 5. Memory
 
@@ -202,3 +299,12 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | bad image is refused before a write; a reset    | written 1254 ms. The installed system 24.3 ms from    |
 | during the copy installs again; the slot isn't  | pb's tick to the jump. A J-Link reset 700 ms into a   |
 | bootable by name                                | copy: the slot's header erased, then installed again  |
+| The life cycle and `slc configure` (4.1):       | PoEtato board 1, 2026-11-28, the pages read back over |
+| Develop without a CMPA header reads             | SWD: the CMPA as SPSDK's `pfr export` of the same     |
+| `NOT_CONFIGURED`; the configuration writes the  | fields, word for word; the CFPA's pong written first, |
+| CFPA (a page, version 1) and the CMPA, then     | its CMAC by the ROM at the next reset. 0.34 s for the |
+| reads `CONFIGURATION`; again, it writes nothing | 11 words                                              |
+| The ROM's secure boot from that configuration:  | PoEtato board 1, the RoT test keys (PoEtato's         |
+| pb signed with RoTK0 boots; the same image with | `keys/rot-test`): a refused image ends in the ROM's   |
+| a byte of code changed, and the unsigned image, | ISP on USB1, `ISP_BOOT_IF` from the configuration     |
+| are refused                                     |                                                       |
