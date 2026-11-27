@@ -141,8 +141,9 @@ the detectors again, at the overdrive voltage and characterised, is for later.
 
 **Not yet in the code (the MCX N port):** unit tests for `nxp_msf1`, on a model of the FMU's
 registers, as `imx_flexspi` has; the driver is in no host test and in no row of `bio.md` 8.
-The installed source (`boot.md` 4.5), and on board 1 a power cut during its copy: the next
-boot reads the torn slot without a fault and copies it again.
+**To verify on board 1:** a power cut during an install's copy (`boot.md` 4.5): the next boot
+reads the torn slot without a fault and copies it again. A J-Link reset during the copy (section
+7) doesn't tear a write in the flash.
 
 ## 4. Security
 
@@ -195,3 +196,9 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | The QSPI (S25FL064L) after a warm reset:        | PoEtato board 1: erase 6.4 s, write 3.7 s and verify  |
 | erase, write, verify, an odd length; 8 MiB read | 1.1 s a MiB; two reads of the 8 MiB the same          |
 | twice                                           |                                                       |
+| The installed source, A/B over systems on the   | PoEtato board 1, 2026-11-27, the slot read back over  |
+| QSPI: a switch installs, the whole slot erased; | SWD. A switch 1.47 s: the image hashed on the QSPI    |
+| the installed system boots without a write; a   | 72 ms, the 880 KiB slot erased 120 to 139 ms, 314 KiB |
+| bad image is refused before a write; a reset    | written 1254 ms. The installed system 24.3 ms from    |
+| during the copy installs again; the slot isn't  | pb's tick to the jump. A J-Link reset 700 ms into a   |
+| bootable by name                                | copy: the slot's header erased, then installed again  |
