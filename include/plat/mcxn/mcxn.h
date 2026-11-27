@@ -1,0 +1,131 @@
+/**
+ * Punch BOOT
+ *
+ * Copyright (C) 2026 Jonas Blixt <jonas@blxt.se>
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * NXP MCX N (N24x, N54x, N94x): the registers the platform and its boards
+ * use, at their Secure aliases (bit 28 set), as pb runs in the Secure state.
+ * Sources: MCX N Reference Manual (RM) Rev. 7 and NXP's device headers
+ * (MCUXpresso SDK, MCXN247).
+ */
+
+#ifndef INCLUDE_PLAT_MCXN_MCXN_H
+#define INCLUDE_PLAT_MCXN_MCXN_H
+
+/* System memory map (RM Table 16), Secure aliases */
+#define MCXN_FLASH_BASE                 0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_IFR1_BANK0_BASE            0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
+#define MCXN_SRAM_BASE                  0x30000000 /* RAMA to RAMH, 416 KiB */
+#define MCXN_SRAM_END                   0x30068000
+
+/* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
+#define MCXN_UUID                       MCXN_IFR1_BANK0_BASE
+
+/* SYSCON0 */
+#define MCXN_SYSCON_BASE                0x50000000
+#define MCXN_SYSCON_PRESETCTRLCLR(n)    (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
+#define MCXN_SYSCON_PRESETCTRL(n)       (MCXN_SYSCON_BASE + 0x100 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKCTRLSET(n)    (MCXN_SYSCON_BASE + 0x220 + 4 * (n))
+#define MCXN_SYSCON_CTIMERCLKSEL(n)     (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
+#define MCXN_SYSCON_FCCLKSEL(n)         (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKDIV           (MCXN_SYSCON_BASE + 0x380)
+#define MCXN_SYSCON_CTIMERCLKDIV(n)     (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
+#define MCXN_SYSCON_FLEXCOMMCLKDIV(n)   (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
+#define MCXN_SYSCON_CTIMERGLOBALSTARTEN (MCXN_SYSCON_BASE + 0xe40)
+#define MCXN_SYSCON_DEVICE_ID0          (MCXN_SYSCON_BASE + 0xff8)
+#define MCXN_SYSCON_DIEID               (MCXN_SYSCON_BASE + 0xffc)
+
+/* A clock divider (SYSCON *CLKDIV): DIV + 1, held in reset or halted */
+#define MCXN_CLKDIV_DIV(x)              ((x) & 0xff)
+#define MCXN_CLKDIV_RESET               (1u << 29)
+#define MCXN_CLKDIV_HALT                (1u << 30)
+#define MCXN_CLKDIV_UNSTAB              (1u << 31)
+
+/* A block's clock gate and its reset have the same register index and bit
+ * (AHBCLKCTRLn, PRESETCTRLn): mcxn_clock_enable() opens one and releases the
+ * other */
+#define MCXN_GATE_PORT0                 0, 13
+#define MCXN_GATE_PORT1                 0, 14
+#define MCXN_GATE_LP_FLEXCOMM(n)        1, (11 + (n))
+#define MCXN_GATE_CTIMER0               1, 26
+
+/* Clock selects */
+#define MCXN_CTIMERCLKSEL_FRO12M        4
+#define MCXN_FCCLKSEL_FRO12M            2
+
+/* SCG0: the system clock generator */
+#define MCXN_SCG_BASE                   0x50044000
+#define MCXN_SCG_CSR                    (MCXN_SCG_BASE + 0x010)
+#define MCXN_SCG_CSR_SCS(x)             (((x) >> 24) & 0xf)
+#define MCXN_SCG_SCS_SIRC               2
+#define MCXN_SCG_SCS_FIRC               3
+#define MCXN_SCG_SIRCCSR                (MCXN_SCG_BASE + 0x200)
+#define MCXN_SCG_SIRCCSR_PERIPH_EN      (1u << 5) /* FRO_12M to the peripherals */
+#define MCXN_SCG_FIRCCFG                (MCXN_SCG_BASE + 0x308)
+#define MCXN_SCG_FIRCCFG_144MHZ         (1u << 0) /* else 48 MHz */
+
+/* CMC0: the core mode controller, the reset's cause */
+#define MCXN_CMC_BASE                   0x50048000
+#define MCXN_CMC_SRS                    (MCXN_CMC_BASE + 0x080)
+#define MCXN_CMC_SRS_POR                (1u << 1)
+#define MCXN_CMC_SRS_VD                 (1u << 2)
+#define MCXN_CMC_SRS_WARM               (1u << 4)
+#define MCXN_CMC_SRS_FATAL              (1u << 5)
+#define MCXN_CMC_SRS_PIN                (1u << 8)
+#define MCXN_CMC_SRS_DAP                (1u << 9)
+#define MCXN_CMC_SRS_WWDT0              (1u << 13)
+#define MCXN_CMC_SRS_SW                 (1u << 14)
+#define MCXN_CMC_SRS_LOCKUP             (1u << 15)
+#define MCXN_CMC_SRS_WWDT1              (1u << 25)
+#define MCXN_CMC_SRS_CDOG0              (1u << 26)
+#define MCXN_CMC_SRS_CDOG1              (1u << 27)
+#define MCXN_CMC_SRS_JTAG               (1u << 28)
+#define MCXN_CMC_SRS_SECVIO             (1u << 30)
+#define MCXN_CMC_SRS_TAMPER             (1u << 31)
+
+/* CTIMER0, pb's tick */
+#define MCXN_CTIMER0_BASE               0x5000c000
+#define MCXN_CTIMER_TCR                 0x04
+#define MCXN_CTIMER_TCR_CEN             (1u << 0)
+#define MCXN_CTIMER_TCR_CRST            (1u << 1)
+#define MCXN_CTIMER_TC                  0x08
+#define MCXN_CTIMER_PR                  0x0c
+
+/* PORTn: pin control */
+#define MCXN_PORT_BASE(n)               (0x50116000 + 0x1000 * (n))
+#define MCXN_PORT_PCR(n, pin)           (MCXN_PORT_BASE(n) + 0x80 + 4 * (pin))
+#define MCXN_PCR_PS_UP                  (1u << 0)
+#define MCXN_PCR_PE                     (1u << 1)
+#define MCXN_PCR_MUX(x)                 (((x) & 0xf) << 8)
+#define MCXN_PCR_IBE                    (1u << 12) /* Input buffer: off out of reset */
+
+/* LP_FLEXCOMMn: the LPUART's registers at the base, PSELID at 0xff8 */
+#define MCXN_LP_FLEXCOMM_BASE(n) \
+    ((n) < 4 ? 0x50092000 + 0x1000 * (n) : 0x500b4000 + 0x1000 * ((n) - 4))
+#define MCXN_LP_FLEXCOMM_PSELID 0xff8
+#define MCXN_PSELID_UART        1
+
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+/**
+ * Opens a block's clock gate and releases its reset, which the block has
+ * from a power on (SYSCON AHBCLKCTRLn, PRESETCTRLn). For a board's blocks
+ * too: its console's LP_FLEXCOMM and PORT.
+ *
+ * @return PB_OK, or -PB_ERR_TIMEOUT when the reset doesn't release
+ */
+int mcxn_clock_enable(unsigned int reg, unsigned int bit);
+
+/**
+ * Sets a SYSCON clock divider to 'div' (the clock / (div + 1)) and lets it
+ * run.
+ *
+ * @return PB_OK, or -PB_ERR_TIMEOUT when the divider doesn't settle
+ */
+int mcxn_clock_set_div(uintptr_t reg, unsigned int div);
+#endif
+
+#endif

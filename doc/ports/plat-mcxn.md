@@ -1,0 +1,99 @@
+# The MCX N port
+
+**State: draft, the port's first steps (the MCX N port's branch, not part of 3.0.0).** Level 4
+(`process.md`): how the NXP MCX N port meets the platform contract (`platform.md`), the SoC's
+facts and where they come from. Sections follow `platform.md`'s.
+
+Sources: MCX N Reference Manual (RM) Rev. 7 and Security Reference Manual (SRM) Rev. 7, cited by
+section; NXP's device headers (MCUXpresso SDK, MCXN247) for register addresses. The first board
+is PoEtato, out of the tree (`board.md` 7), with an MCX N247.
+
+## 1. Port
+
+| Port | SoCs (Kconfig)                               | Arch                          | Boards               |
+| ---- | -------------------------------------------- | ----------------------------- | -------------------- |
+| mcxn | MCX N24x, N54x, N94x (`PLAT_MCXN`, under     | ARMv8-M Mainline, Secure      | PoEtato (out of the  |
+|      | `SOC_FAMILY_MCX`)                            | state (`ARCH_ARMV8M`)         | tree)                |
+
+The Cortex-M33 has no L1 cache. pb runs in the Secure state, at the Secure aliases (bit 28 set):
+the flash from 0x1000_0000, the SRAM from 0x3000_0000, the peripherals from 0x5000_0000 (RM
+Table 16). Out of reset the SAU is off with `ALLNS` clear: every address is Secure.
+
+The console's LPUART is the i.MX LPUART (`imx_lpuart`), behind an LP_FLEXCOMM whose `PSELID`
+selects it.
+
+## 2. Lifecycle: how pb starts
+
+pb runs from RAM (`src/link.lds`, F-428). The ROM copies an image to RAM only with secure boot on
+(RM Figure 83): without it, a plain or CRC image starts in place once its SP and PC are valid.
+So the image at the internal flash's offset 0 is a load stub (`src/plat/mcxn/stub.S`), which the
+ROM starts in place: it copies `pb.bin`, which follows it, to `PB_ENTRY` and starts it as
+`arch_jump()` starts an image (VTOR, MSP, the reset handler). The same image starts in every
+life cycle state.
+
+- The ROM's image header is in the stub's vector table's reserved words (RM Table 228): the
+  image's length at 0x20, its type at 0x24 (plain), 0 at 0x28 and an execution address of 0 at
+  0x34 (in place). `mkimage.py` checks them.
+- `PB_ENTRY` is in the ROM's load window: the SRAM that the ROM's ISP and IAP code don't keep,
+  0x3001_8000 to 0x3006_0000 (RM 14.2.4.2). pb's buffers and the Firmware Handoff region may be
+  elsewhere in the SRAM: they are used once the ROM is done.
+- With secure boot, the ROM verifies the whole image in the flash, stub and `pb.bin`, and the
+  stub copies those bytes. Whether a signed image keeps the stub or becomes the ROM's
+  load-to-RAM image is the port's later step (section 4).
+
+| Step                 | What                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `plat_early_init()`  | Reads CMC `SRS`; the tick: CTIMER0 from FRO_12M (SCG SIRC, its output to the       |
+|                      | peripherals turned on), prescaled to 1 MHz                                         |
+| `plat_init()`        | The clocks as the ROM left them: the core on FIRC (48 MHz on PoEtato)              |
+| Watchdog             | **Not yet in the code (the MCX N port):** the WWDT. `wdog_armed` is false          |
+| Reset reason         | CMC `SRS`: WWDT0/1, CDOG0/1, LOCKUP, FATAL, SECVIO, TAMPER, DAP, JTAG, SW, POR, VD, |
+|                      | PIN, the first in that order                                                       |
+
+## 3. Services
+
+- **Reset**: `AIRCR.SYSRESETREQ`.
+- **Unique id**: the 128-bit UUID in bank 0's IFR 1 at 0x1110_0000 (RM 13.2.2.11,
+  `ffr_get_uuid`), 16 bytes as they are in memory: the four words in address order, each in the
+  core's little-endian byte order. Zephyr's `hwinfo_get_device_id()` swaps each word: not the
+  same bytes.
+- **Namespace** (`platform.md` 3.6): `a127747b-03e4-46bf-9693-eed3c29f12bd`.
+- **Boot source**: **Not yet in the code (the MCX N port):** unknown; the ROM's ISP isn't told
+  apart from its flash boot.
+- **Command mode**: **Not yet in the code (the MCX N port):** USB1, the high-speed controller,
+  with its PHY.
+- **Info**: `MCX N`, the revision from SYSCON `DIEID` (A1 on PoEtato's N247), the core's clock
+  from SCG `CSR` and SYSCON `AHBCLKDIV`.
+
+## 4. Security
+
+**Not yet in the code (the MCX N port):** all of section 4 of `platform.md`.
+
+- `plat_rot` has no `read_key_status`: no key's status can be read, so no image verifies and a
+  token is refused (`security.md` 4.4). The ROM's RoT keys and their revocation are in CMPA and
+  CFPA (SRM 9.4).
+- `plat_slc` has no `read_status`: no life cycle, command mode is open (`system.md` 4).
+- `plat_lockdown()` locks nothing yet. To come: the flash remap (NPX `REMAP`, `REMAPLK`, SRM
+  24.6.1.5), the flash's access control, the debug access.
+
+## 5. Memory
+
+`src/plat/mcxn/link.lds`: pb in the ROM's load window (section 2), the buffers (default 0x3000_0000,
+96 KiB, `makefile.mk`) and the Firmware Handoff region in the SRAM. No DRAM.
+
+## 6. The image stage
+
+`mcxn_image` (`MCXN_CREATE_IMAGE`): `pb_mcxn.bin`, the stub padded to `MCXN_STUB_SIZE` (1 KiB),
+then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MCXN_STUB_BASE`
+(0x1000_0000, where the ROM starts the stub), `MCXN_STUB_SIZE`, `MCXN_MKIMAGE`.
+
+## 7. Verified
+
+| What                                            | How                                                   |
+| ----------------------------------------------- | ----------------------------------------------------- |
+| The ROM starts the stub, the stub starts pb     | PoEtato board 1, 2026-11-27: SWD, PC at the stub's    |
+|                                                 | reset handler after the ROM, pb at `plat_reset()`     |
+| Banner, tick, SoC info on the console           | PoEtato board 1, the J4 console: `SoC MCX N rev A1,`  |
+|                                                 | `CPU 48 MHz`                                          |
+| `SRS` after a software reset: `SW (0x4010)`     | PoEtato board 1                                       |
+| The unique id                                   | Not yet: against the device UUID's vectors           |

@@ -3,6 +3,9 @@ menu "Platform support"
 config SOC_FAMILY_IMX
     bool "NXP i.MX SoCs"
 
+config SOC_FAMILY_MCX
+    bool "NXP MCX SoCs"
+
 config PLAT_IMX8X_COMMON
     bool
     select HAVE_IMX_CAAM
@@ -67,6 +70,12 @@ config PLAT_IMXRT
     select HAVE_IMX_LPUART
     select HAVE_IMX_WDOG
     select HAVE_IMX_CI_UDC
+
+config PLAT_MCXN
+    bool "NXP MCX N (N24x, N54x, N94x)"
+    depends on SOC_FAMILY_MCX
+    depends on ARCH_ARMV8M
+    select HAVE_IMX_LPUART
 
 config PLAT_HOST
     bool "Host (native Linux process, for testing)"
