@@ -83,14 +83,18 @@ the detectors again, at the overdrive voltage and characterised, is for later.
 - **Info**: `MCX N`, the revision from SYSCON `DIEID` (A1 on PoEtato's N247), the core's clock
   from SCG `CSR` and SYSCON `AHBCLKDIV`.
 - **Internal flash** (`DRIVERS_NXP_MSF1`): `mcxn_flash_init()` registers the 2 MiB as one block
-  device of 8 KiB sectors with the board's UUID (`drivers/memc/nxp_msf1.h`); a board with it sets
-  `CONFIG_BIO_MAX_BLOCK_SIZE` to 8192. The FMU's commands, RM 8.3: Erase Sector and Program Page,
+  device of 4 KiB blocks, half a sector, with the board's UUID (`drivers/memc/nxp_msf1.h`), so
+  that a bpak header in a partition's last 4 KiB starts on a block. An erase is whole sectors.
+  **Not yet in the code (the MCX N port):** the A/B state erases one block before each write
+  (`src/boot/ab_state.c`), which this device refuses: the A/B policy can't keep its state on the
+  internal flash yet. The FMU's commands, RM 8.3: Erase Sector and Program Page,
   each with its phrase or page written through the map at 0x1000_0000. The flash's program and
   erase timing runs on FRO_12M, which SYSCON `CLOCK_CTRL` bit 3 gives the flash, and which
   `mcxn_flash_init()` turns on first (the FMU chapter doesn't say so; NXP's `mflash` driver does
   it): without it an erase never ends, and a read of the flash after it is a bus fault. After each
-  command the FMC's cache and the LPCAC are cleared. The flash is mapped for an application at 0
-  (`MCXN_FLASH_NS_BASE`), where a board's static table maps a partition that is booted in place.
+  command the FMC's cache and the LPCAC are cleared. A board's static table maps a partition that is
+  booted in place at the alias its application is linked for: `MCXN_FLASH_BASE` for one in the
+  Secure state, `MCXN_FLASH_NS_BASE` (0) for a Non-secure one.
 - **FlexSPI** (`IMX_FLEXSPI`): the i.MX RT's controller, FlexSPI0 at 0x500C_8000; the board gives
   its pins, its clock (SYSCON `FLEXSPICLKSEL`, `FLEXSPICLKDIV`) and its flash. IP commands only,
   so the CACHE64 in front of the AHB window is not involved. A flash with a mode of its own that
@@ -103,9 +107,10 @@ registers, as `imx_flexspi` has; the driver is in no host test and in no row of 
 
 **Not yet in the code (the MCX N port):** all of section 4 of `platform.md`.
 
-- `plat_rot` has no `read_key_status`: no key's status can be read, so no image verifies and a
-  token is refused (`security.md` 4.4). The ROM's RoT keys and their revocation are in CMPA and
-  CFPA (SRM 9.4).
+- `plat_rot` doesn't revoke: `read_key_status` reports every key of the board's active and
+  `revoke_key` returns -PB_ERR_NOT_SUPPORTED, as `platform.md` 4.1 has it for a SoC whose
+  revocation pb doesn't support yet. The ROM's RoT keys and their revocation are in CMPA and CFPA
+  (SRM 9.4).
 - `plat_slc` has no `read_status`: no life cycle, command mode is open (`system.md` 4).
 - `plat_lockdown()` locks nothing yet. To come: the flash remap (NPX `REMAP`, `REMAPLK`, SRM
   24.6.1.5), the flash's access control, the debug access.
