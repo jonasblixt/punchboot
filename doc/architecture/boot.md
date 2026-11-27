@@ -3,7 +3,8 @@
 **State: reviewed (2026-11-11), D-032, D-038 to D-041, D-043, D-044, D-046, D-048, D-050,
 D-055, D-061.** Level 2 (`process.md`).
 
-No open items. The draft's seventeen, as decided and written into the text:
+No open items in what 3.0.0 has; the installed source (4.5) is open, below. The draft's
+seventeen, as decided and written into the text:
 
 | Item | Rule                                                                                    | By             |
 | ---- | --------------------------------------------------------------------------------------- | -------------- |
@@ -29,6 +30,19 @@ No open items. The draft's seventeen, as decided and written into the text:
 | 16   | `linux,initrd-*` stay 32 bits where both addresses fit (5.2)                            | Level 1, D-038 |
 | 17   | The preconditions are checked before `early_boot()` (2)                                 | D-039          |
 | 18   | The delivery through OP-TEE on ARMv7-A (5.7)                                            | D-085          |
+
+**Open, the installed source** (4.5; proposed on the MCX N port's branch, not part of 3.0.0):
+
+1. A fourth source: a candidate whose image is copied into an execution slot, a partition that
+   is booted in place, and runs there. For a board whose systems are kept where nothing runs
+   (a SPI NOR) and whose code runs from one mapped flash, linked for one address.
+2. The candidate's image is verified on its source before the execution slot is written, so a
+   bad image never destroys the installed one.
+3. The execution slot is verified in place after the copy, as any partition booted in place:
+   what runs is what was hashed where it runs.
+4. "Installed" is the execution slot holding a header equal, byte for byte, to the candidate's.
+5. The order of the writes: the slot's header is erased first and written last.
+6. How a board names it: `board.md` 2.10.
 
 From the final read: pb's status stays and pb's version joins pb's information (5.6, D-043); the
 flow is written for any image format, and names bpak only in 4.4 (D-044). After the review
@@ -301,6 +315,9 @@ goes), the other policies in `pbstate`.
 |             |                                          | host                                                      |
 | In place    | Boards that run from memory mapped flash | A partition mapped at an address: the image is            |
 |             |                                          | verified where it is and runs there                       |
+| Installed   | Boards that keep their systems where     | A partition whose image is copied into the board's        |
+| (Open, 4.5) | nothing runs, and run from one mapped    | execution slot, verified there and run there              |
+|             | flash                                    |                                                           |
 
 The in place source is a property of a partition, so that any policy can hand one out: a flag
 in the board's partition table, on a device the board says is mapped (`board.md` 2.4).
@@ -397,6 +414,50 @@ by a build that has bpak; a product's build may leave it out (D-061).
   format's interface in the code comes with the second format, and with it what the format
   changes outside this table: the part ids a board names (`board.md` 2.7), the host's command,
   whether one build accepts several formats (`roadmap.md`).
+
+### 4.5 The installed source [optional, Open]
+
+**Open (1) to (6)**, listed at the top. **Not yet in the code (the MCX N port; a finding when
+the records take the port).** For a board whose systems are partitions on storage that
+nothing runs from (a SPI NOR) and whose code runs from one memory mapped flash, linked for one
+address: the execution slot, a partition that is booted in place (4.1). The board names the slot
+and the partitions installed into it (`board.md` 2.10). The policies don't change: a candidate is
+a system's partition, the execution slot is never a candidate, and it holds a working copy of the
+system booted last.
+
+An attempt on an installed candidate:
+
+1. The candidate's header, read from its partition, passes 4.2 steps 1 to 3.
+2. **Installed already**: the header in the execution slot, where the format has it in a
+   partition (4.4), is equal to the candidate's, byte for byte. Then the attempt is the in place
+   source's on the execution slot (4.1, 4.2): its header is checked again, its payload hashed
+   where it is. If that fails, the attempt goes on with 3: the slot's contents were damaged.
+3. **Verify on the source**: placement (4.3) with the execution slot's mapped range as the
+   allowed memory, then every part read from the candidate's partition and hashed, and the
+   payload's hash compared (4.2 steps 4 to 6). Nothing is written before this passed, so an image
+   that is refused leaves the installed one as it was, and the next candidate may be it.
+4. **Copy**: the execution slot's header is erased, each part is written at its load address
+   inside the slot, chunk by chunk with a kick of the watchdog per chunk, and the header is
+   written last. A power cut leaves a slot without a valid header, which matches no candidate:
+   the next attempt copies again, from a source that wasn't changed.
+5. **Verify in place**: the in place source's attempt on the execution slot (4.1, 4.2), with the
+   cache dropped first. This is the verification that counts (`security.md` 4.1, 4.2): what runs
+   is what was hashed where it runs. Step 3 is there for availability, not for security, and a
+   source that changed between 3 and 4 fails here.
+6. The handover is the in place source's. pb's information names the candidate, not the slot:
+   the boot partition's UUID and the system's name are the candidate's (5.6).
+
+- A failure in any step is the candidate's (section 2): the policy hears it and tries the next
+  candidate, which is then installed. A failure after 4 began leaves no installed system: every
+  candidate then copies.
+- Every byte pb writes into the slot was hashed in 3 and is hashed again in 5; nothing runs
+  before 5 passed.
+- Boot time (`principles.md` 4): a boot of the installed system reads the source's header only;
+  only a switch of system (an update or a fallback) copies.
+- The slot is written through bio, as any partition (`bio.md`), on a device the board set up as
+  writable.
+- `boot part` (section 6) of an installed candidate installs it too. The host's stream is never
+  installed.
 
 ## 5. Handovers
 
@@ -704,6 +765,8 @@ Like the wire (D-008, `compatibility.md`):
 - [ ] A policy writes its state before the load, and only what its decision changed; a trial
       whose attempt can't be written is started only when no verified slot is left.
 - [ ] Every candidate goes through 4.2 and 4.3, and every byte pb loads is hashed.
+- [ ] An installed candidate is verified on its source before the execution slot is written, and
+      in place after it (4.5).
 - [ ] The flow names no image format: what it reads from an image is in 4.4's table.
 - [ ] Placement is the allow list of 4.3, also for what a handover grows or writes.
 - [ ] A handover is an entry, four arguments and what it wrote; it reads pb's information, not the
