@@ -106,8 +106,9 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   disabled; enabling it keeps its keystore, the ROM's die keys (SRM 9.9), and the driver never
   resets it. ELS's DMA reads the internal flash, so an image in place is hashed where it is.
   An engine that fails is pb's status, `crypto engine failed`, and no boot; not a reset. On
-  PoEtato board 1: the header's P-256 signature in 9.8 ms (software: 141 ms), 321536 bytes of
-  payload in 3.7 ms (81 MiB/s; software: 229 ms).
+  PoEtato board 1, the console at errors only: the header's P-256 signature in 4.7 ms, 321536
+  bytes of payload in 3.8 ms (81 MiB/s); with Mbed TLS and the debug console 141 ms and 229 ms.
+  pb's tick to the jump: 17.3 ms.
 - **FlexSPI** (`IMX_FLEXSPI`): the i.MX RT's controller, FlexSPI0 at 0x500C_8000; the board gives
   its pins, its clock (SYSCON `FLEXSPICLKSEL`, `FLEXSPICLKDIV`) and its flash. IP commands only,
   so the CACHE64 in front of the AHB window is not involved. A flash with a mode of its own that
