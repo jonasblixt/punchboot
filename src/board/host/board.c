@@ -364,6 +364,23 @@ static int nor_init(void)
     return PB_OK;
 }
 
+#ifdef CONFIG_BOOT_INSTALL
+/*
+ * The installed source (boot.md 4.5), with --install: systems A and B on the
+ * disk are installed into the flash's "NOR Not bootable", which is booted in
+ * place and which the policy never makes bootable. Their images are linked
+ * for it. Without --install the list is empty: nothing is installed, and A
+ * and B are loaded.
+ */
+static const unsigned char *host_installed[3];
+
+static const struct boot_install host_install = {
+    .slot = PART_nor_not_bootable,
+    .erase_size = HOST_NOR_ERASE_SIZE,
+    .parts = (const unsigned char *const *)host_installed,
+};
+#endif
+
 /*
  * The storage. The crypto backend is the platform's, set up before this
  * (platform.md 2.2): a failed init() leaves what verifies a RAM boot
@@ -382,6 +399,13 @@ static int board_hw_init(void)
 
     if (disk < 0)
         return disk;
+
+#ifdef CONFIG_BOOT_INSTALL
+    if (host_opts.install) {
+        host_installed[0] = PART_sys_a;
+        host_installed[1] = PART_sys_b;
+    }
+#endif
 
     if (host_opts.nor_path != NULL)
         return nor_init();
@@ -573,6 +597,9 @@ const struct board board = {
     .readable_parts = readable_parts,
     .readable_parts_length = ARRAY_SIZE(readable_parts),
     .boot_policy = { .ops = &host_policy_ops, .config = &boot_state_cfg },
+#ifdef CONFIG_BOOT_INSTALL
+    .install = &host_install,
+#endif
     .late_init = board_late_init,
     .boot_handover = BOOT_HANDOVER_IMAGE(&boot_image),
     .image_regions = image_regions,

@@ -43,6 +43,24 @@ static int host_nor_read(bio_dev_t dev, lba_t lba, size_t length, void *buf)
     return PB_OK;
 }
 
+/* --nor-cut: the n:th erase or write doesn't happen, and nothing after it */
+static unsigned long nor_cut;
+
+void host_nor_set_cut(unsigned long n)
+{
+    nor_cut = n;
+}
+
+static void power_cut_check(void)
+{
+    static unsigned long ops;
+
+    if (nor_cut != 0 && ++ops == nor_cut) {
+        LOG_INFO("Power cut at the flash's operation %lu", ops);
+        _exit(HOST_NOR_CUT_EXIT);
+    }
+}
+
 static int host_nor_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
 {
     (void)dev;
@@ -50,11 +68,44 @@ static int host_nor_write(bio_dev_t dev, lba_t lba, size_t length, const void *b
     if (!whole_blocks(length))
         return -PB_ERR_PARAM;
 
+    power_cut_check();
+
     ssize_t bytes = pwrite(nor_fd, buf, length, (off_t)lba * HOST_NOR_BLOCK_SIZE);
 
     if (bytes < 0 || (size_t)bytes != length) {
         LOG_ERR("Write error, lba=%u, length=%zu (%s)", lba, length, strerror(errno));
         return -PB_ERR_IO;
+    }
+
+    return PB_OK;
+}
+
+/* A unit at a time, from the range's start, as a NOR's sectors: half of one
+ * can't be erased */
+static int host_nor_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+{
+    const size_t per_unit = HOST_NOR_ERASE_SIZE / HOST_NOR_BLOCK_SIZE;
+    uint8_t erased[HOST_NOR_ERASE_SIZE];
+
+    (void)dev;
+    _Static_assert(HOST_NOR_ERASE_SIZE % HOST_NOR_BLOCK_SIZE == 0, "whole blocks");
+
+    if ((first_lba % per_unit) != 0 || (count % per_unit) != 0) {
+        LOG_ERR("Blocks %u to %zu aren't whole erase units", first_lba, first_lba + count - 1);
+        return -PB_ERR_ALIGN;
+    }
+
+    memset(erased, 0xff, sizeof(erased));
+
+    for (size_t i = 0; i < count; i += per_unit) {
+        power_cut_check();
+
+        off_t offset = (off_t)(first_lba + i) * HOST_NOR_BLOCK_SIZE;
+
+        if (pwrite(nor_fd, erased, sizeof(erased), offset) != (ssize_t)sizeof(erased)) {
+            LOG_ERR("Erase error, lba=%zu (%s)", first_lba + i, strerror(errno));
+            return -PB_ERR_IO;
+        }
     }
 
     return PB_OK;
@@ -109,6 +160,11 @@ bio_dev_t host_nor_init(const uuid_t uu, const char *description)
         return dev;
 
     rc = bio_set_ios(dev, host_nor_read, host_nor_write);
+
+    if (rc < 0)
+        return rc;
+
+    rc = bio_set_ios_erase(dev, host_nor_erase);
 
     if (rc < 0)
         return rc;

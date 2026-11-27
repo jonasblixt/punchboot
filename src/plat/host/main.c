@@ -24,6 +24,8 @@ void pb_main(void);
 enum {
     OPT_DRAM_FILTER_BYPASSED = 0x100,
     OPT_BOOT_SOURCE,
+    OPT_INSTALL,
+    OPT_NOR_CUT,
 };
 
 /* --boot-source: what the ROM would have loaded pb from */
@@ -74,6 +76,9 @@ static void usage(const char *name)
            "                           DRAM filter: no boot\n"
            "      --boot-source KIND   Where pb was loaded from: unknown, storage,\n"
            "                           usb, uart or debugger (default: not supported)\n"
+           "      --install            Install systems A and B into the flash's\n"
+           "                           execution slot (with --nor, CONFIG_BOOT_INSTALL)\n"
+           "      --nor-cut N          Cut the power at the flash's N:th erase or write\n"
            "  -h, --help               Show this help\n",
            name);
 }
@@ -104,6 +109,8 @@ int main(int argc, char **argv)
         { "command-mode", no_argument, NULL, 'c' },
         { "dram-filter-bypassed", no_argument, NULL, OPT_DRAM_FILTER_BYPASSED },
         { "boot-source", required_argument, NULL, OPT_BOOT_SOURCE },
+        { "install", no_argument, NULL, OPT_INSTALL },
+        { "nor-cut", required_argument, NULL, OPT_NOR_CUT },
         { "help", no_argument, NULL, 'h' },
         { NULL, 0, NULL, 0 },
     };
@@ -144,6 +151,21 @@ int main(int argc, char **argv)
                 return EXIT_FAILURE;
             }
             break;
+        case OPT_INSTALL:
+            host_opts.install = true;
+            break;
+        case OPT_NOR_CUT: {
+            char *end;
+            unsigned long n = strtoul(optarg, &end, 0);
+
+            if (*optarg == '\0' || *end != '\0') {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+
+            host_nor_set_cut(n);
+            break;
+        }
         case 'h':
             usage(argv[0]);
             return EXIT_SUCCESS;

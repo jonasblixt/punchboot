@@ -53,6 +53,7 @@ struct host_options {
     bool dram_filter_bypassed; /* plat_get_status(): PLAT_TZ_DRAM_BYPASSED */
     bool boot_source_set; /* plat_get_boot_source() answers boot_source */
     enum pb_boot_source_kind boot_source;
+    bool install; /* The board installs systems A and B into its flash (--install) */
 };
 
 extern struct host_options host_opts;
@@ -72,10 +73,23 @@ bio_dev_t host_disk_init(const char *path, size_t size, const uuid_t uu, const c
  */
 int host_nor_map(const char *path, uintptr_t base, size_t size);
 
+#define HOST_NOR_ERASE_SIZE 512 /* A block: bio.md 3.3, exactly the blocks named */
+#define HOST_NOR_CUT_EXIT   3 /* The exit status of a power cut (--nor-cut) */
+
 /**
- * Create the block device of the memory mapped flash: it reads the map and
- * writes the file. -PB_ERR_NOT_FOUND without --nor.
+ * Create the block device of the memory mapped flash: it reads the map,
+ * writes the file, and erases it to 0xff, a HOST_NOR_ERASE_SIZE unit at a
+ * time, as a NOR does. A write doesn't need an erase, as before: command mode's
+ * hosts write it without one. -PB_ERR_NOT_FOUND without --nor.
+ *
+ * With --nor-cut n the n:th erase or write is a power cut: the process ends
+ * there, with what was written before it on the flash.
  */
 bio_dev_t host_nor_init(const uuid_t uu, const char *description);
+
+/**
+ * --nor-cut: cut the power at the flash's n:th erase or write, 0: never
+ */
+void host_nor_set_cut(unsigned long n);
 
 #endif // PLAT_HOST_HOST_H

@@ -64,7 +64,7 @@ static void call(const char *name)
 }
 
 static struct {
-    int regions, rot, slc, init, part, ptbl, policy, late_init, handover, delivery, cm;
+    int regions, rot, slc, init, part, ptbl, policy, install, late_init, handover, delivery, cm;
 } rc;
 
 /* The hooks that call board_report_degraded() (board.md 2.3) */
@@ -189,6 +189,33 @@ static void policy_status(uuid_t part_uu)
 {
     (void)part_uu;
 }
+
+#ifdef CONFIG_BOOT_INSTALL
+/* The installed source's check (boot/install.h), its own unit's: board.c
+ * calls it after the policy, with the board's data. A board without one is
+ * no call in the trace */
+static const struct boot_install *install_arg;
+
+int boot_install_init(const struct boot_install *install)
+{
+    install_arg = install;
+
+    if (install == NULL)
+        return PB_OK;
+
+    call("install");
+    return rc.install;
+}
+
+static const unsigned char *const test_installed[] = { (const unsigned char *)"system-a-0123456",
+                                                       NULL };
+
+static const struct boot_install test_install = {
+    .slot = (const unsigned char *)"exec-slot-012345",
+    .erase_size = 4096,
+    .parts = test_installed,
+};
+#endif
 
 /* The handover */
 static int handover_init(const void *config)
@@ -349,6 +376,9 @@ static int setup(void **state)
     status_text = "";
     status_rc = PB_OK;
     status_calls = 0;
+#ifdef CONFIG_BOOT_INSTALL
+    install_arg = &test_install; /* Not called: board_setup() sets it */
+#endif
 
     board = (struct board_decl){
         .name = "test",
@@ -1316,6 +1346,42 @@ static void test_password_check(void **state)
     assert_int_equal(board_password_check(pw, 10, NULL, 10), -PB_ERR_AUTHENTICATION_FAILED);
 }
 
+#ifdef CONFIG_BOOT_INSTALL
+/* board.md 2.10 and 3 (D-100): the installed source's data is checked after
+ * the policy, which marks its candidates bootable, and before late_init().
+ * A check that fails is a failed step: no late_init(), the handover all the
+ * same, -PB_ERR_PARAM */
+static void test_install_is_checked_after_the_policy(void **state)
+{
+    (void)state;
+
+    /* None: checked as NULL, no step of its own */
+    assert_int_equal(board_setup(), PB_OK);
+    assert_string_equal(calls, "rot slc init ptbl policy late handover boot ");
+    assert_null(install_arg);
+
+    setup(NULL);
+    board.install = &test_install;
+    assert_int_equal(board_setup(), PB_OK);
+    assert_string_equal(calls, "rot slc init ptbl policy install late handover boot ");
+    assert_ptr_equal(install_arg, &test_install);
+
+    setup(NULL);
+    board.install = &test_install;
+    rc.install = -PB_ERR_PARAM;
+    assert_int_equal(board_setup(), -PB_ERR_PARAM);
+    assert_string_equal(calls, "rot slc init ptbl policy install handover boot ");
+    assert_driver(true);
+
+    /* A policy that failed skips it */
+    setup(NULL);
+    board.install = &test_install;
+    rc.policy = -PB_ERR_IO;
+    assert_int_equal(board_setup(), -PB_ERR_IO);
+    assert_string_equal(calls, "rot slc init ptbl policy handover boot ");
+}
+#endif
+
 int main(void)
 {
     const struct CMUnitTest tests[] = {
@@ -1326,6 +1392,9 @@ int main(void)
         cmocka_unit_test_setup(test_failed_rot_or_slc_sets_up_the_handover, setup),
         cmocka_unit_test_setup(test_failed_hook_sets_up_the_handover, setup),
         cmocka_unit_test_setup(test_failed_policy_sets_up_the_handover, setup),
+#ifdef CONFIG_BOOT_INSTALL
+        cmocka_unit_test_setup(test_install_is_checked_after_the_policy, setup),
+#endif
         cmocka_unit_test_setup(test_no_partition_table, setup),
         cmocka_unit_test_setup(test_ptbl_device_flags, setup),
         cmocka_unit_test_setup(test_readable_parts, setup),

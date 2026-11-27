@@ -42,8 +42,8 @@ static uint8_t signature[512];
 PB_DMA_ARRAY(uint8_t, load_bounce, LOAD_BOUNCE_SIZE);
 
 /* The image's hash as pb's kind and its digest's length: one mapping for the
- * header's hash, the payload's and the payload's check */
-static int image_hash_kind(const struct bpak_header *hdr, hash_t *kind, size_t *length)
+ * header's hash, the payload's, the payload's check and an install's */
+int boot_image_hash_kind(const struct bpak_header *hdr, hash_t *kind, size_t *length)
 {
     switch (hdr->hash_kind) {
     case BPAK_HASH_SHA256:
@@ -98,7 +98,7 @@ int boot_image_auth_header(struct bpak_header *hdr)
         return rc;
     }
 
-    rc = image_hash_kind(hdr, &hash_kind, &digest_length);
+    rc = boot_image_hash_kind(hdr, &hash_kind, &digest_length);
 
     if (rc != PB_OK)
         return rc;
@@ -409,7 +409,7 @@ int boot_image_load_and_hash(struct bpak_header *hdr,
         return -PB_ERR_BAD_HEADER;
     }
 
-    rc = image_hash_kind(hdr, &hash_kind, &hash_length);
+    rc = boot_image_hash_kind(hdr, &hash_kind, &hash_length);
 
     if (rc != PB_OK)
         return rc;
@@ -560,7 +560,7 @@ int boot_image_copy_and_hash(struct bpak_header *hdr,
         return -PB_ERR_BAD_HEADER;
     }
 
-    rc = image_hash_kind(hdr, &hash_kind, &hash_length);
+    rc = boot_image_hash_kind(hdr, &hash_kind, &hash_length);
 
     if (rc != PB_OK)
         return rc;
@@ -617,7 +617,7 @@ int boot_image_verify_payload(struct bpak_header *hdr, uint8_t *payload_digest)
         return -PB_ERR_BAD_HEADER;
     }
 
-    rc = image_hash_kind(hdr, &hash_kind, &digest_length);
+    rc = boot_image_hash_kind(hdr, &hash_kind, &digest_length);
 
     if (rc != PB_OK)
         return rc;

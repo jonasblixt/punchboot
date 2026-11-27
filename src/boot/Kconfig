@@ -50,6 +50,35 @@ config BOOT_AB_SPECULATIVE
         watchdog: the alternation is written before the load, so that a
         hang and the watchdog's reset lead to the other slot.
 
+comment "Source"
+
+config BOOT_INSTALL
+    bool "The installed source"
+    depends on !BOOT_AB_SPECULATIVE
+    help
+        For a board whose systems are kept on storage nothing runs from
+        (a SPI NOR) and whose code runs from one memory mapped flash,
+        linked for one address (boot.md 4.5, D-100). The board names an
+        execution slot, a partition that is booted in place, and the
+        partitions installed into it (the board's 'install',
+        boot/install.h). A candidate is verified on its source, copied
+        into the slot and verified there; a slot that holds it already is
+        only verified.
+
+        Not with speculative mode: its alternation would erase and write
+        the slot on every boot.
+
+config BOOT_INSTALL_CHUNK_kB
+    int "Install chunk size (KiB)"
+    depends on BOOT_INSTALL
+    range 4 1024
+    default 8
+    help
+        How much an install reads, hashes and writes at a time, with a
+        kick of the watchdog after each chunk; the slot is erased a unit
+        at a time. A multiple of the source's and the slot's blocks. Two
+        chunks are in pb's buffers (PB_BUFFERS_SIZE holds them).
+
 comment "Handover: what the next stage gets"
 
 config BOOT_DTB

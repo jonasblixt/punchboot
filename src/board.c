@@ -126,8 +126,8 @@ static int board_data_failed(const char *member)
 
 /*
  * The board's data is checked before it is used (board.md 3): image_regions
- * first, slc_fuses by slc_init(), boot_policy and boot_handover when their
- * step comes, a partition table's by its driver. The name and the rest of
+ * first, slc_fuses by slc_init(), boot_policy, install and boot_handover
+ * when their step comes, a partition table's by its driver. The name and the rest of
  * command mode's are checked by cm_board_init(): nothing here uses them.
  *
  * A step that fails ends the setup (board.md 2.1): the steps after it are
@@ -209,6 +209,17 @@ int board_setup(void)
         (void)setup_boot_driver();
         return rc;
     }
+
+#ifdef CONFIG_BOOT_INSTALL
+    /* After the policy, which marks its candidates bootable: the slot is
+     * none of them (board.md 2.10) */
+    rc = boot_install_init(board.install);
+
+    if (rc != PB_OK) {
+        (void)setup_boot_driver();
+        return rc;
+    }
+#endif
 
     if (board.late_init) {
         rc = board.late_init();

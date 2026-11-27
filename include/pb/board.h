@@ -18,8 +18,11 @@
  *  2. init()         Hardware: storage
  *  3. ptbl           The partition table
  *  4. boot_policy    The boot source policy
- *  5. late_init()    What needs the partitions
- *  6. boot_handover  The handover, and its delivery
+ *  5. install        The installed source's slot and partitions
+ *                    (CONFIG_BOOT_INSTALL), after the policy marked its
+ *                    candidates bootable
+ *  6. late_init()    What needs the partitions
+ *  7. boot_handover  The handover, and its delivery
  *
  * Command mode sets up nothing of the board's: its USB is the platform's
  * (plat_cm_init()) and its transport is linked (board.md 4.1, 4.2).
@@ -32,8 +35,8 @@
  * Hooks are optional (NULL), the rest is required unless it says otherwise.
  *
  * What is required is checked before it is used (board.md 3). board_setup():
- * image_regions first, slc_fuses by slc_init(), boot_policy and boot_handover
- * when their step comes, a GPT's layouts by its driver. A failed check is a
+ * image_regions first, slc_fuses by slc_init(), boot_policy, install and
+ * boot_handover when their step comes, a GPT's layouts by its driver. A failed check is a
  * failed step, -PB_ERR_PARAM: no boot from storage, and the handover is still
  * set up when its own data passed. cm_board_init(): name, password_auth.
  * A failed check there means no command mode, and pb resets.
@@ -44,7 +47,9 @@
 
 #include <boot/handover.h>
 #include <boot/image_regions.h>
+#include <boot/install.h>
 #include <boot/policy.h>
+#include <config.h>
 #include <pb/mmu.h>
 #include <pb/ptbl.h>
 #include <stddef.h>
@@ -90,6 +95,14 @@ struct board {
      * BOOT_POLICY_AB() */
     struct boot_policy boot_policy;
 
+#ifdef CONFIG_BOOT_INSTALL
+    /* The installed source (board.md 2.10): the execution slot and the
+     * partitions installed into it, the policy's candidates. Absent: none.
+     * Only with CONFIG_BOOT_INSTALL, which speculative mode excludes: a
+     * board can't build both */
+    const struct boot_install *install;
+#endif
+
     int (*late_init)(void); /*!< After the partition table and the policy */
 
     /* The handover: BOOT_HANDOVER_IMAGE() or BOOT_HANDOVER_FH() */
@@ -122,7 +135,7 @@ struct board {
 extern const struct board board;
 
 /**
- * Set up the board, steps 1-6 above
+ * Set up the board, steps 1-7 above
  *
  * @return PB_OK on success or a negative number
  */
