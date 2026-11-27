@@ -31,8 +31,11 @@
 #define MCXN_SYSCON_CTIMERCLKSEL(n)     (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
 #define MCXN_SYSCON_FCCLKSEL(n)         (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
 #define MCXN_SYSCON_AHBCLKDIV           (MCXN_SYSCON_BASE + 0x380)
+#define MCXN_SYSCON_WDT0CLKDIV          (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
 #define MCXN_SYSCON_CTIMERCLKDIV(n)     (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
 #define MCXN_SYSCON_FLEXCOMMCLKDIV(n)   (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
+#define MCXN_SYSCON_CLOCK_CTRL          (MCXN_SYSCON_BASE + 0xa18)
+#define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA (1u << 6) /* clk_1m to the clock generation */
 #define MCXN_SYSCON_CTIMERGLOBALSTARTEN (MCXN_SYSCON_BASE + 0xe40)
 #define MCXN_SYSCON_DEVICE_ID0          (MCXN_SYSCON_BASE + 0xff8)
 #define MCXN_SYSCON_DIEID               (MCXN_SYSCON_BASE + 0xffc)
@@ -50,6 +53,8 @@
 #define MCXN_GATE_PORT1                 0, 14
 #define MCXN_GATE_LP_FLEXCOMM(n)        1, (11 + (n))
 #define MCXN_GATE_CTIMER0               1, 26
+/* A gate without a reset of its own: mcxn_clock_gate_open() */
+#define MCXN_GATE_WWDT0                 0, 28
 
 /* Clock selects */
 #define MCXN_CTIMERCLKSEL_FRO12M        4
@@ -85,6 +90,10 @@
 #define MCXN_CMC_SRS_SECVIO             (1u << 30)
 #define MCXN_CMC_SRS_TAMPER             (1u << 31)
 
+/* WWDT0, from clk_1m (FRO_1M) through WDT0CLKDIV (RM Figure 147) */
+#define MCXN_WWDT0_BASE                 0x50016000
+#define MCXN_WWDT0_CLK_HZ               1000000
+
 /* CTIMER0, pb's tick */
 #define MCXN_CTIMER0_BASE               0x5000c000
 #define MCXN_CTIMER_TCR                 0x04
@@ -118,6 +127,9 @@
  * @return PB_OK, or -PB_ERR_TIMEOUT when the reset doesn't release
  */
 int mcxn_clock_enable(unsigned int reg, unsigned int bit);
+
+/** Opens a block's clock gate only (SYSCON AHBCLKCTRLn) */
+void mcxn_clock_gate_open(unsigned int reg, unsigned int bit);
 
 /**
  * Sets a SYSCON clock divider to 'div' (the clock / (div + 1)) and lets it

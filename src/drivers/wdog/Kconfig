@@ -2,6 +2,9 @@
 config HAVE_IMX_WDOG
     bool
 
+config HAVE_NXP_WWDT
+    bool
+
 menu "Watchdog"
 
 config DRIVERS_IMX_WDOG
@@ -21,5 +24,13 @@ config DRIVERS_IMX_WDOG_WAIT
     help
         WDOG_WCR's WDW: the watchdog doesn't count in the low power wait
         mode.
+
+config DRIVERS_NXP_WWDT
+    bool "NXP WWDT (LPC, MCX)"
+    depends on HAVE_NXP_WWDT
+    help
+        The windowed watchdog in reset mode, without a window or a
+        warning interrupt, locked once armed: it can't be stopped before
+        the next reset.
 
 endmenu
