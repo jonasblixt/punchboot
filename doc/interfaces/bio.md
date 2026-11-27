@@ -240,8 +240,8 @@ it is written (NOR). It means: a write stores the bytes it is given only on bloc
 been erased since they were last written.
 
 - **Today the writer erases**, as in every release: `bio_write()` doesn't. A host sees the
-  flag and erases (`part erase`, then the write), the A/B state erases its block before each
-  write. A user in pb that writes any device (a policy's state, a board) checks the flag.
+  flag and erases (`part erase`, then the write), the A/B state erases its partition, whole,
+  before each write. A user in pb that writes any device (a policy's state, a board) checks the flag.
 - **`bio_write()` is to do it** (D-067): on a device with the flag a write erases what it
   writes, and no user has to know the medium. A future task, not designed here: the erase
   blocks' accounting comes first (`roadmap.md`). What it must keep: a host that erases before

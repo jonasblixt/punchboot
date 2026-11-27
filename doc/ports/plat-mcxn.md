@@ -84,15 +84,19 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   from SCG `CSR` and SYSCON `AHBCLKDIV`.
 - **Internal flash** (`DRIVERS_NXP_MSF1`): `mcxn_flash_init()` registers the 2 MiB as one block
   device of 4 KiB blocks, half a sector, with the board's UUID (`drivers/memc/nxp_msf1.h`), so
-  that a bpak header in a partition's last 4 KiB starts on a block. An erase is whole sectors.
-  **Not yet in the code (the MCX N port):** the A/B state erases one block before each write
-  (`src/boot/ab_state.c`), which this device refuses: the A/B policy can't keep its state on the
-  internal flash yet. The FMU's commands, RM 8.3: Erase Sector and Program Page,
+  that a bpak header in a partition's last 4 KiB starts on a block. An erase is whole sectors:
+  the A/B state erases its whole partition before each write (`src/boot/ab_state.c`), a sector
+  on PoEtato. The FMU's commands, RM 8.3: Erase Sector and Program Page,
   each with its phrase or page written through the map at 0x1000_0000. The flash's program and
   erase timing runs on FRO_12M, which SYSCON `CLOCK_CTRL` bit 3 gives the flash, and which
   `mcxn_flash_init()` turns on first (the FMU chapter doesn't say so; NXP's `mflash` driver does
   it): without it an erase never ends, and a read of the flash after it is a bus fault. After each
-  command the FMC's cache and the LPCAC are cleared. A board's static table maps a partition that is
+  command the FMC's cache and the LPCAC are cleared. pb leaves both caches as the ROM does, the
+  LPCAC off and the FMC's data speculation off (`NVM_CTRL` `DIS_MBECC_ERR_DATA`): turned on, they
+  shorten the hash of an image in place by 3.6 % (PoEtato board 1, 2026-11-27: 321536 bytes in
+  228.8 ms, 220.8 with the LPCAC, 220.1 with speculation and the FMC's data cache). The hash is
+  software SHA-256, bound by the core, not by the flash. An application started with NXP's
+  `SystemInit()` turns them on itself, and turns RAM ECC off, which makes RAMH RAM. A board's static table maps a partition that is
   booted in place at the alias its application is linked for: `MCXN_FLASH_BASE` for one in the
   Secure state, `MCXN_FLASH_NS_BASE` (0) for a Non-secure one.
 - **FlexSPI** (`IMX_FLEXSPI`): the i.MX RT's controller, FlexSPI0 at 0x500C_8000; the board gives
