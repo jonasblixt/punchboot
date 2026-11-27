@@ -71,6 +71,79 @@
 #define MCXN_SCG_FIRCCFG                (MCXN_SCG_BASE + 0x308)
 #define MCXN_SCG_FIRCCFG_144MHZ         (1u << 0) /* else 48 MHz */
 
+#define MCXN_SCG_TRIM_LOCK              (MCXN_SCG_BASE + 0x008)
+#define MCXN_SCG_TRIM_UNLOCK            0x5a5a0001
+#define MCXN_SCG_RCCR                   (MCXN_SCG_BASE + 0x014)
+#define MCXN_SCG_RCCR_SCS(x)            (((x) & 0xf) << 24)
+#define MCXN_SCG_SCS_APLL               5
+#define MCXN_SCG_SOSCCSR                (MCXN_SCG_BASE + 0x100)
+#define MCXN_SCG_SOSCCSR_SOSCEN         (1u << 0)
+#define MCXN_SCG_SOSCCSR_SOSCCM         (1u << 16) /* The clock monitor */
+#define MCXN_SCG_SOSCCSR_LK             (1u << 23)
+#define MCXN_SCG_SOSCCSR_SOSCVLD        (1u << 24)
+#define MCXN_SCG_SOSCCSR_SOSCERR        (1u << 26)
+#define MCXN_SCG_SOSCCFG                (MCXN_SCG_BASE + 0x108)
+#define MCXN_SCG_SOSCCFG_EREFS          (1u << 2) /* A crystal, not an external clock */
+#define MCXN_SCG_SOSCCFG_RANGE(x)       (((x) & 0x3) << 4)
+#define MCXN_SCG_APLLCSR                (MCXN_SCG_BASE + 0x500)
+#define MCXN_SCG_APLLCSR_PWREN          (1u << 0)
+#define MCXN_SCG_APLLCSR_CLKEN          (1u << 1)
+#define MCXN_SCG_APLLCSR_LOCK           (1u << 24)
+#define MCXN_SCG_APLLCTRL               (MCXN_SCG_BASE + 0x504)
+#define MCXN_SCG_APLLCTRL_SELI(x)       (((x) & 0x3f) << 4)
+#define MCXN_SCG_APLLCTRL_SELP(x)       (((x) & 0x1f) << 10)
+#define MCXN_SCG_APLLCTRL_SOURCE_SOSC   (0u << 25)
+#define MCXN_SCG_APLLNDIV               (MCXN_SCG_BASE + 0x50c)
+#define MCXN_SCG_APLLMDIV               (MCXN_SCG_BASE + 0x510)
+#define MCXN_SCG_APLLPDIV               (MCXN_SCG_BASE + 0x514)
+#define MCXN_SCG_APLL_DIV_REQ           (1u << 31) /* Latches NDIV, MDIV, PDIV */
+#define MCXN_SCG_APLLLOCK_CNFG          (MCXN_SCG_BASE + 0x518)
+#define MCXN_SCG_APLLSSCG0              (MCXN_SCG_BASE + 0x524)
+#define MCXN_SCG_APLLSSCG1              (MCXN_SCG_BASE + 0x528)
+#define MCXN_SCG_LDOCSR                 (MCXN_SCG_BASE + 0x800)
+#define MCXN_SCG_LDOCSR_LDOEN           (1u << 0)
+
+/* SPC0: the regulators (RM 37) */
+#define MCXN_SPC_BASE                   0x50045000
+#define MCXN_SPC_SC                     (MCXN_SPC_BASE + 0x010)
+#define MCXN_SPC_SC_BUSY                (1u << 0)
+#define MCXN_SPC_SRAMCTL                (MCXN_SPC_BASE + 0x040)
+#define MCXN_SPC_SRAMCTL_VSM_1V2        0x3
+#define MCXN_SPC_SRAMCTL_REQ            (1u << 30)
+#define MCXN_SPC_SRAMCTL_ACK            (1u << 31)
+#define MCXN_SPC_ACTIVE_CFG             (MCXN_SPC_BASE + 0x100)
+#define MCXN_SPC_CORELDO_DS_MASK        (0x1u << 0)
+#define MCXN_SPC_CORELDO_DS_NORMAL      (0x1u << 0)
+#define MCXN_SPC_CORELDO_LVL_MASK       (0x3u << 2)
+#define MCXN_SPC_CORELDO_LVL_OD         (0x3u << 2) /* Overdrive, 1.2 V */
+#define MCXN_SPC_DCDC_DS_MASK           (0x3u << 8)
+#define MCXN_SPC_DCDC_DS_NORMAL         (0x2u << 8)
+#define MCXN_SPC_DCDC_LVL_MASK          (0x3u << 10)
+#define MCXN_SPC_DCDC_LVL_OD            (0x3u << 10) /* Overdrive, 1.2 V */
+
+#define MCXN_SPC_GLITCH_DETECT_DISABLE  (1u << 12) /* In ACTIVE_CFG */
+#define MCXN_SPC_GLITCH_DETECT_SC       (MCXN_SPC_BASE + 0x144)
+#define MCXN_SPC_GLITCH_DETECT_SC_LOCK  (1u << 16)
+
+/* The glitch detectors' reset (SRM Rev. 7, 19.1, the ITRC's IN0 and IN9):
+ * the ITRC's CHIP_RESET output (OUT_SEL[4][0..1]), GDET0 and GDET1 */
+#define MCXN_ITRC_BASE                  0x50026000
+#define MCXN_ITRC_OUT_SEL(o, y)         (MCXN_ITRC_BASE + 0x8 + 8 * (o) + 4 * (y))
+#define MCXN_ITRC_CHIP_RESET            4
+#define MCXN_ITRC_IN_SEL(in, x)         (((x) & 0x3u) << (2 * (in)))
+#define MCXN_ITRC_IN_GDET               0 /* GDET0 and GDET1 */
+#define MCXN_ITRC_IN_AGDET              9 /* The SPC's VDD_CORE glitch detect */
+#define MCXN_ITRC_SEL_OFF               2 /* NXP's SystemInit() */
+#define MCXN_GDET0_BASE                 0x50024000
+#define MCXN_GDET1_BASE                 0x50025000
+#define MCXN_GDET_ENABLE1               0x8
+
+/* FMU0: the flash's wait states */
+#define MCXN_FMU_BASE                   0x50043000
+#define MCXN_FMU_FCTRL                  (MCXN_FMU_BASE + 0x008)
+#define MCXN_FMU_FCTRL_RWSC(x)          ((x) & 0xf)
+#define MCXN_FMU_FCTRL_RWSC_MASK        0xf
+
 /* CMC0: the core mode controller, the reset's cause */
 #define MCXN_CMC_BASE                   0x50048000
 #define MCXN_CMC_SRS                    (MCXN_CMC_BASE + 0x080)

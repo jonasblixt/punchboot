@@ -1,3 +1,13 @@
+config MCXN_SOSC_HZ
+    int "The board's crystal (SOSC), Hz; 0: none"
+    depends on PLAT_MCXN
+    default 0
+    help
+        With a crystal of 16 to 66 MHz that is a multiple of 6 MHz,
+        plat_init() runs the core at 150 MHz from PLL0 on it, at the
+        overdrive voltage (plat-mcxn.md). 0: the core stays on FIRC, as
+        the ROM left it.
+
 menu "Output image"
     depends on PLAT_MCXN
 
