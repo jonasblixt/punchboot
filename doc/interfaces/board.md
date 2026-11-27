@@ -14,7 +14,8 @@ flow, and level 1 (`security.md`, `system.md`), whose rules the entries cite. A 
 (D-045) rewrote 2.5, 2.7 and the flow of section 2. D-046 changed how a board gives a module its
 configuration: one member per concept, an object the module provides (section 1).
 
-**No open items.** What the pass (D-045) left open and what the review added, as decided and
+**No open items in what 3.0.0 has;** `install` (2.10) is open, with `boot.md` 4.5. What the
+pass (D-045) left open and what the review added, as decided and
 written into the text:
 
 | Item                                   | Rule                                                        | By    |
@@ -372,6 +373,34 @@ list that fails is a failed step (2.1): no boot, and pb stops.
 
 NULL: nothing is loaded. Only a partition that is booted in place boots.
 
+### 2.10 Data : install [optional, Open]
+
+**Open**, with `boot.md` 4.5 (proposed on the MCX N port's branch, not part of 3.0.0). **Not yet
+in the code (the MCX N port; a finding when the records take the port).**
+
+The execution slot and the partitions installed into it (`boot.md` 4.5):
+
+```c
+static const uint8_t *board_installed[] = { PART_sys_a, PART_sys_b, NULL };
+
+static const struct boot_install board_install = {
+    .slot = PART_exec,           /* booted in place (2.4) */
+    .parts = board_installed,    /* the systems, on a device nothing runs from */
+};
+```
+
+- The slot is a partition of the board's static mapped table with `STATIC_PART_FLAG_IN_PLACE`
+  (2.4), on a device the board set up as writable.
+- An installed partition is on another device, is not booted in place, and is no larger than the
+  slot. The board's policy hands these partitions out as candidates (2.5); the slot is none of its
+  candidates.
+- Placement for an installed candidate is the slot's mapped range (`boot.md` 4.5), as for the slot
+  booted in place: no image region is needed (2.9).
+- Fixed once a product ships (section 8): the slot's place is the address the images are linked
+  for.
+
+Failure: the data is checked with the board's (section 3). NULL: no partition is installed.
+
 ## 3. The board's data, checked
 
 **Not yet in the code (F-335)**: `boot_policy` and `boot_handover` are checked when their step
@@ -396,6 +425,8 @@ on the host:
 | `password_auth`                | Mandatory with `CONFIG_CM_AUTH_PASSWORD`                                           |
 | `image_regions`                | No region is empty or wraps, and each is inside what the arch can address. None    |
 |                                | overlaps `pb`, `buffers`, the Firmware Handoff region or `bl_params`' region (2.9) |
+| `install` (Open)               | Optional. The slot is booted in place; no installed partition is, is the slot, or  |
+|                                | is larger than it; no entry is NULL before the end (2.10)                          |
 
 `mmap` isn't in the table: `pb_mmu_init()` checks it earlier, in `plat_init()` (2.8).
 
