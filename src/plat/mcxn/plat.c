@@ -11,6 +11,7 @@
  */
 
 #include <arch/arch.h>
+#include <drivers/wdog/nxp_wwdt.h>
 #include <pb/console.h>
 #include <pb/mmio.h>
 #include <pb/mmio_poll.h>
@@ -40,9 +41,14 @@ void plat_get_status(struct plat_status *out)
     *out = status;
 }
 
-int mcxn_clock_enable(unsigned int reg, unsigned int bit)
+void mcxn_clock_gate_open(unsigned int reg, unsigned int bit)
 {
     mmio_write_32(MCXN_SYSCON_AHBCLKCTRLSET(reg), 1u << bit);
+}
+
+int mcxn_clock_enable(unsigned int reg, unsigned int bit)
+{
+    mcxn_clock_gate_open(reg, bit);
     mmio_write_32(MCXN_SYSCON_PRESETCTRLCLR(reg), 1u << bit);
     return mmio_poll_32(MCXN_SYSCON_PRESETCTRL(reg), 1u << bit, 0, MMIO_POLL_HANDSHAKE);
 }
@@ -81,6 +87,31 @@ static int tick_init(void)
     return PB_OK;
 }
 
+#ifdef CONFIG_ENABLE_WATCHDOG
+/*
+ * WWDT0 from clk_1m, 1 MHz: its divider is halted out of reset. Locked once
+ * armed (nxp_wwdt.h): the next stage finds it running, at the time-out pb
+ * set, and kicks it.
+ */
+static int wdog_init(void)
+{
+    int rc;
+
+    mmio_setbits_32(MCXN_SYSCON_CLOCK_CTRL, MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA);
+    mcxn_clock_gate_open(MCXN_GATE_WWDT0);
+    /* Started, not waited for: on PoEtato board 1 its UNSTAB didn't clear
+     * within the bound, and NXP's drivers don't wait for it either.
+     * nxp_wwdt_init() checks that the counter counts */
+    mmio_write_32(MCXN_SYSCON_WDT0CLKDIV, MCXN_CLKDIV_RESET | MCXN_CLKDIV_HALT);
+    mmio_write_32(MCXN_SYSCON_WDT0CLKDIV, MCXN_CLKDIV_DIV(0));
+
+    rc = nxp_wwdt_init(MCXN_WWDT0_BASE, MCXN_WWDT0_CLK_HZ, CONFIG_WATCHDOG_TIMEOUT);
+    if (rc != PB_OK)
+        LOG_ERR("WWDT0 not armed (%i)", rc);
+    return rc;
+}
+#endif
+
 int plat_early_init(void)
 {
     int rc;
@@ -93,8 +124,10 @@ int plat_early_init(void)
     if (rc != PB_OK)
         return rc;
 
-    /* The WWDT isn't armed yet (plat-mcxn.md): reported in pb's status */
     status.wdog_armed = false;
+#ifdef CONFIG_ENABLE_WATCHDOG
+    status.wdog_armed = (wdog_init() == PB_OK);
+#endif
 
     log_time_start();
     return PB_OK;
@@ -128,6 +161,10 @@ uint32_t plat_get_us_tick(void)
 
 void plat_wdog_kick(void)
 {
+#ifdef CONFIG_ENABLE_WATCHDOG
+    if (status.wdog_armed)
+        nxp_wwdt_kick(MCXN_WWDT0_BASE);
+#endif
 }
 
 /* SRS has a bit per cause; the first in this order names it */

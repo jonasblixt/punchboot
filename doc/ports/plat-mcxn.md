@@ -46,7 +46,9 @@ life cycle state.
 | `plat_early_init()`  | Reads CMC `SRS`; the tick: CTIMER0 from FRO_12M (SCG SIRC, its output to the       |
 |                      | peripherals turned on), prescaled to 1 MHz                                         |
 | `plat_init()`        | The clocks as the ROM left them: the core on FIRC (48 MHz on PoEtato)              |
-| Watchdog             | **Not yet in the code (the MCX N port):** the WWDT. `wdog_armed` is false          |
+| Watchdog             | WWDT0 (`nxp_wwdt`) from clk_1m, 1 MHz through `WDT0CLKDIV`, which is halted out of |
+|                      | reset: in reset mode, locked, `CONFIG_WATCHDOG_TIMEOUT`. Not waited for: the      |
+|                      | divider's `UNSTAB`; the counter leaving FFh is                                     |
 | Reset reason         | CMC `SRS`: WWDT0/1, CDOG0/1, LOCKUP, FATAL, SECVIO, TAMPER, DAP, JTAG, SW, POR, VD, |
 |                      | PIN, the first in that order                                                       |
 
@@ -96,4 +98,6 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | Banner, tick, SoC info on the console           | PoEtato board 1, the J4 console: `SoC MCX N rev A1,`  |
 |                                                 | `CPU 48 MHz`                                          |
 | `SRS` after a software reset: `SW (0x4010)`     | PoEtato board 1                                       |
+| WWDT0 resets a hang; the ROM boots pb again     | PoEtato board 1: `WWDT0 (0x2010)` on the console     |
+| WWDT0 doesn't count while the core is halted    | PoEtato board 1: TV unchanged over 3 s of a halt     |
 | The unique id                                   | Not yet: against the device UUID's vectors           |
