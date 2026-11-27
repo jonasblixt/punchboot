@@ -2,6 +2,9 @@
 config HAVE_IMX_CAAM
     bool
 
+config HAVE_NXP_ELS
+    bool
+
 menu "Crypto"
 
 config DRIVERS_IMX_CAAM
@@ -12,6 +15,25 @@ config DRIVERS_IMX_CAAM
     help
         The i.MX crypto engine: hashes, signature verification and the
         RNG, set up in plat_init() (crypto.md).
+
+config DRIVERS_NXP_ELS
+    bool "NXP ELS (MCX N)"
+    depends on HAVE_NXP_ELS
+    select LIB_DER_HELPERS
+    help
+        NXP's EdgeLock Secure Subsystem: the hashes and ECDSA on P-256,
+        set up in plat_init() (crypto.md). The algorithms it registers
+        are another backend's no more: turn them off there.
+
+config DRIVERS_NXP_ELS_HASH
+    bool "SHA-256, SHA-384 and SHA-512"
+    depends on DRIVERS_NXP_ELS
+    default y
+
+config DRIVERS_NXP_ELS_ECDSA
+    bool "ECDSA on P-256"
+    depends on DRIVERS_NXP_ELS
+    default y
 
 menuconfig DRIVERS_CRYPTO_MBEDTLS
     bool "Mbed TLS (software)"

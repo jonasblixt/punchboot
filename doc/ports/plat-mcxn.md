@@ -94,11 +94,20 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   command the FMC's cache and the LPCAC are cleared. pb leaves both caches as the ROM does, the
   LPCAC off and the FMC's data speculation off (`NVM_CTRL` `DIS_MBECC_ERR_DATA`): turned on, they
   shorten the hash of an image in place by 3.6 % (PoEtato board 1, 2026-11-27: 321536 bytes in
-  228.8 ms, 220.8 with the LPCAC, 220.1 with speculation and the FMC's data cache). The hash is
-  software SHA-256, bound by the core, not by the flash. An application started with NXP's
+  228.8 ms, 220.8 with the LPCAC, 220.1 with speculation and the FMC's data cache), when the hash
+  was software SHA-256, bound by the core, not by the flash. ELS hashes the same in 3.7 ms. An application started with NXP's
   `SystemInit()` turns them on itself, and turns RAM ECC off, which makes RAMH RAM. A board's static table maps a partition that is
   booted in place at the alias its application is linked for: `MCXN_FLASH_BASE` for one in the
   Secure state, `MCXN_FLASH_NS_BASE` (0) for a Non-secure one.
+- **Crypto engine** (`DRIVERS_NXP_ELS`): ELS (S50) at 0x5005_4000, `plat_init()` sets it up
+  (`crypto.md` 2): SHA-256, -384 and -512 with its HASH command, ECDSA on P-256 with ECVFY, the
+  key from memory (`drivers/crypto/nxp_els.h`). Mbed TLS keeps MD5, P-384 and P-521: a board
+  turns off what ELS has (`MBEDTLS_MD_SHA*`, `MBEDTLS_ECDSA_P256`). The ROM leaves ELS
+  disabled; enabling it keeps its keystore, the ROM's die keys (SRM 9.9), and the driver never
+  resets it. ELS's DMA reads the internal flash, so an image in place is hashed where it is.
+  An engine that fails is pb's status, `crypto engine failed`, and no boot; not a reset. On
+  PoEtato board 1: the header's P-256 signature in 9.8 ms (software: 141 ms), 321536 bytes of
+  payload in 3.7 ms (81 MiB/s; software: 229 ms).
 - **FlexSPI** (`IMX_FLEXSPI`): the i.MX RT's controller, FlexSPI0 at 0x500C_8000; the board gives
   its pins, its clock (SYSCON `FLEXSPICLKSEL`, `FLEXSPICLKDIV`) and its flash. IP commands only,
   so the CACHE64 in front of the AHB window is not involved. A flash with a mode of its own that

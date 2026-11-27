@@ -78,6 +78,7 @@ config PLAT_MCXN
     select HAVE_IMX_LPUART
     select HAVE_NXP_WWDT
     select HAVE_NXP_MSF1
+    select HAVE_NXP_ELS
     select HAVE_IMX_CI_UDC
 
 config PLAT_HOST

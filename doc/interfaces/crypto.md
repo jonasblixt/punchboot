@@ -80,8 +80,11 @@ with the algorithms it has (`alg_bits`).
 - **A build may have several backends, and each algorithm comes from one of them**
   (D-071). The hashes and the signatures are registered apart, so an engine can give the
   accelerated hashes while a software backend verifies the signatures, or the other way
-  round. A backend's options say which of its algorithms it registers. Today no build in
-  the tree has two backends.
+  round. A backend's options say which of its algorithms it registers. No build in the tree
+  has two backends; PoEtato's, out of the tree, has ELS for the hashes and P-256, and Mbed
+  TLS for MD5, P-384 and P-521. A software backend's verification takes the digest's
+  algorithm whichever backend hashed it (a PoEtato board found the Mbed TLS backend refusing
+  digests whose hash it didn't register itself).
 - **No fallback at run time**: an algorithm has one backend, chosen by the build. A fallback
   would be a second implementation that must verify the same, and `security.md` 4.5 asks
   that of one before it may stand in. An algorithm that two backends register is a mistake
@@ -292,37 +295,43 @@ For a new backend, and for a change to one, to `crypto.c` or to a user of it:
 
 ## 9. Conformance
 
-Where each backend is (2026-11-12). Read in the code, not run, unless a test is named.
+Where each backend is (2026-11-12, ELS 2026-11-27). Read in the code, not run, unless a test is
+named. ELS (`src/drivers/crypto/nxp_els.c`) is run on PoEtato board 1 by the board's
+`test/crypto_kat.py`: 768 hashes (SHA-256, -384, -512, lengths around the blocks, splits and
+unaligned starts) and the verdict's cases on the three curves, P-256 on ELS. **Not yet in the code
+(the MCX N port):** a model of ELS, so that the suite runs on the host.
 
-| Requirement                       | CAAM                   | Mbed TLS             | Finding |
-| --------------------------------- | ---------------------- | -------------------- | ------- |
-| Set up by the platform            | yes (`test_plat_*`)    | yes (`test_plat_*`)  |         |
-| `hash_init()` starts clean        | yes                    | yes                  |         |
-|                                   | (`test_caam_crypto`)   |                      |         |
-| Any length and split              | yes (the suite)        | yes (the suite)      |         |
-| The asynchronous update is waited | yes                    | n/a (none)           |         |
-| for                               | (`test_caam_crypto`)   |                      |         |
-| `final` respects `length`         | yes                    | yes (`test_mbedtls`) |         |
-|                                   | (`test_caam_crypto`)   |                      |         |
-| The digest is copied to the user  | yes                    | yes (no DMA)         |         |
-|                                   | (`test_caam_crypto`)   |                      |         |
-| `*verified` false first           | yes                    | yes                  |         |
-| A bad signature is                | yes                    | yes (`test_mbedtls`) |         |
-| `-PB_ERR_SIGNATURE`               | (`test_caam_crypto`)   |                      |         |
-| The verdict is this call's        | yes                    | yes                  |         |
-|                                   | (`test_caam_crypto`)   |                      |         |
-| The signature's lengths checked   | partly: the outer      | yes (the library)    | F-286   |
-|                                   | length is ignored      |                      |         |
-| The key parsed inside its length  | yes (`test_der`)       | yes (the library)    |         |
-| The key's curve is `alg`          | no                     | no                   | F-286   |
-| Every wait bounded                | yes (1 s)              | n/a                  |         |
-| Nothing left at the jump          | yes (`test_plat_*`),   | n/a                  | F-286   |
-|                                   | not run on a board     |                      |         |
-| The library's results checked     | n/a                    | yes                  |         |
-|                                   |                        | (`test_mbedtls`)     |         |
-| An algorithm the hardware lacks   | yes (the short engine) | yes (Kconfig)        |         |
-| isn't registered                  |                        |                      |         |
-| Known answer tests                | yes (the suite)        | yes (the suite)      |         |
+| Requirement                       | CAAM                   | Mbed TLS             | ELS               | Finding |
+| --------------------------------- | ---------------------- | -------------------- | ----------------- | ------- |
+| Set up by the platform            | yes (`test_plat_*`)    | yes (`test_plat_*`)  | yes (PoEtato)     |         |
+| `hash_init()` starts clean        | yes                    | yes                  | yes (no job       |         |
+|                                   | (`test_caam_crypto`)   |                      | outlives a call)  |         |
+| Any length and split              | yes (the suite)        | yes (the suite)      | yes (board 1,     |         |
+|                                   |                        |                      | `crypto_kat.py`)  |         |
+| The asynchronous update is waited | yes                    | n/a (none)           | n/a (none)        |         |
+| for                               | (`test_caam_crypto`)   |                      |                   |         |
+| `final` respects `length`         | yes                    | yes (`test_mbedtls`) | yes               |         |
+|                                   | (`test_caam_crypto`)   |                      |                   |         |
+| The digest is copied to the user  | yes                    | yes (no DMA)         | yes               |         |
+|                                   | (`test_caam_crypto`)   |                      |                   |         |
+| `*verified` false first           | yes                    | yes                  | yes               |         |
+| A bad signature is                | yes                    | yes (`test_mbedtls`) | yes (board 1)     |         |
+| `-PB_ERR_SIGNATURE`               | (`test_caam_crypto`)   |                      |                   |         |
+| The verdict is this call's        | yes                    | yes                  | yes: its r is     |         |
+|                                   | (`test_caam_crypto`)   |                      | compared too      |         |
+| The signature's lengths checked   | partly: the outer      | yes (the library)    | partly: as the    | F-286   |
+|                                   | length is ignored      |                      | CAAM              |         |
+| The key parsed inside its length  | yes (`test_der`)       | yes (the library)    | yes (`test_der`)  |         |
+| The key's curve is `alg`          | no                     | no                   | no                | F-286   |
+| Every wait bounded                | yes (1 s)              | n/a                  | yes (1 s)         |         |
+| Nothing left at the jump          | yes (`test_plat_*`),   | n/a                  | yes, no job       |         |
+|                                   | not run on a board     |                      |                   |         |
+| The library's results checked     | n/a                    | yes                  | n/a               |         |
+|                                   |                        | (`test_mbedtls`)     |                   |         |
+| An algorithm the hardware lacks   | yes (the short engine) | yes (Kconfig)        | yes: P-256 only   |         |
+| isn't registered                  |                        |                      |                   |         |
+| Known answer tests                | yes (the suite)        | yes (the suite)      | board 1 only:     |         |
+|                                   |                        |                      | no model          |         |
 
 The core:
 

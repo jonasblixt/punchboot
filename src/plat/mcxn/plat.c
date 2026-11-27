@@ -11,6 +11,7 @@
  */
 
 #include <arch/arch.h>
+#include <drivers/crypto/nxp_els.h>
 #include <drivers/memc/nxp_msf1.h>
 #include <drivers/usb/imx_ci_udc.h>
 #include <drivers/wdog/nxp_wwdt.h>
@@ -309,6 +310,32 @@ static int clocks_init(void)
  * The core clock: 150 MHz from the board's crystal (CONFIG_MCXN_SOSC_HZ),
  * else as the ROM left it, on FIRC.
  */
+/*
+ * The crypto engine (crypto.md 2): ELS for what it has, the core sets Mbed
+ * TLS up for the rest (D-086). Its clock is on after the ROM; its keystore
+ * keeps the ROM's keys (SRM 9.9). An engine that didn't come up is no reason
+ * to reset: pb's status says so, and the boot is refused before the load
+ * (platform.md 2.3); command mode runs.
+ */
+static enum plat_crypto_engine crypto_init(void)
+{
+#ifdef CONFIG_DRIVERS_NXP_ELS
+    int rc;
+
+    mcxn_clock_gate_open(MCXN_GATE_ELS);
+    rc = nxp_els_init(MCXN_ELS_BASE);
+
+    if (rc != PB_OK) {
+        LOG_ERR("ELS init failed (%i)", rc);
+        return PLAT_CRYPTO_ENGINE_FAILED;
+    }
+
+    return PLAT_CRYPTO_ENGINE_OK;
+#else
+    return PLAT_CRYPTO_ENGINE_NONE;
+#endif
+}
+
 int plat_init(void)
 {
 #if CONFIG_MCXN_SOSC_HZ != 0
@@ -318,8 +345,7 @@ int plat_init(void)
         return rc;
 #endif
 
-    /* No engine of the MCX N's has a driver yet (PKC, ELS): the core sets
-     * Mbed TLS up (crypto.md 2, D-086) */
+    status.crypto_engine = crypto_init();
     return PB_OK;
 }
 
