@@ -14,9 +14,8 @@ flow, and level 1 (`security.md`, `system.md`), whose rules the entries cite. A 
 (D-045) rewrote 2.5, 2.7 and the flow of section 2. D-046 changed how a board gives a module its
 configuration: one member per concept, an object the module provides (section 1).
 
-**No open items in what 3.0.0 has;** `install` (2.10) is open, with `boot.md` 4.5. What the
-pass (D-045) left open and what the review added, as decided and
-written into the text:
+**No open items.** What the pass (D-045) left open, what the review added and what came after
+it, as decided and written into the text:
 
 | Item                                   | Rule                                                        | By    |
 | -------------------------------------- | ----------------------------------------------------------- | ----- |
@@ -31,6 +30,9 @@ written into the text:
 |                                        | the transport is chosen at link time (4.1, 4.2)             |       |
 | What runs while pb is stopped          | Tasks, `DEFINE_TASK()`, in a loop of the core's; command    | D-051 |
 |                                        | mode is one of them, and its `process` hook goes (4.5)      |       |
+| The installed source                   | The execution slot and the partitions installed into it;    | D-100 |
+|                                        | the slot isn't bootable, no size rule; with                 |       |
+|                                        | `CONFIG_BOOT_INSTALL` only (2.10). The MCX N port's branch  |       |
 
 Changing or adding a board: read this, then go through the review checklist (section 9). A board
 that runs Linux also gets its test bench defconfig (`testbench/README.md`, "Adding a board").
@@ -373,10 +375,10 @@ list that fails is a failed step (2.1): no boot, and pb stops.
 
 NULL: nothing is loaded. Only a partition that is booted in place boots.
 
-### 2.10 Data : install [optional, Open]
+### 2.10 Data : install [optional, CONFIG_BOOT_INSTALL]
 
-**Open**, with `boot.md` 4.5 (proposed on the MCX N port's branch, not part of 3.0.0). **Not yet
-in the code (the MCX N port; a finding when the records take the port).**
+Decided in D-100, with `boot.md` 4.5 (proposed on the MCX N port's branch, not part of 3.0.0).
+**Not yet in the code (the MCX N port; a finding when the records take the port).**
 
 The execution slot and the partitions installed into it (`boot.md` 4.5):
 
@@ -390,10 +392,15 @@ static const struct boot_install board_install = {
 ```
 
 - The slot is a partition of the board's static mapped table with `STATIC_PART_FLAG_IN_PLACE`
-  (2.4), on a device the board set up as writable.
-- An installed partition is on another device, is not booted in place, and is no larger than the
-  slot. The board's policy hands these partitions out as candidates (2.5); the slot is none of its
-  candidates.
+  (2.4), on a device the board set up as writable, and without `BIO_FLAG_BOOTABLE`: it is never
+  a candidate, also not for `boot part` (`boot.md` 6). A host may write it.
+- An installed partition is on another device and is not booted in place. The board's policy
+  hands these partitions out as candidates (2.5); the slot is none of its candidates.
+- An installed partition may be larger than the slot: what has to fit is the image, whose parts
+  placement keeps inside the slot without its header (`boot.md` 4.5, step 3).
+- The member is there with `CONFIG_BOOT_INSTALL` only, which `BOOT_AB_SPECULATIVE` excludes
+  (`boot.md` 3.6, item 8): a board that names an install and turns speculative mode on doesn't
+  build.
 - Placement for an installed candidate is the slot's mapped range (`boot.md` 4.5), as for the slot
   booted in place: no image region is needed (2.9).
 - Fixed once a product ships (section 8): the slot's place is the address the images are linked
@@ -425,8 +432,8 @@ on the host:
 | `password_auth`                | Mandatory with `CONFIG_CM_AUTH_PASSWORD`                                           |
 | `image_regions`                | No region is empty or wraps, and each is inside what the arch can address. None    |
 |                                | overlaps `pb`, `buffers`, the Firmware Handoff region or `bl_params`' region (2.9) |
-| `install` (Open)               | Optional. The slot is booted in place; no installed partition is, is the slot, or  |
-|                                | is larger than it; no entry is NULL before the end (2.10)                          |
+| `install`                      | Optional. The slot is booted in place and isn't bootable; no installed partition   |
+|                                | is booted in place or is the slot; no entry is NULL before the end (2.10)          |
 
 `mmap` isn't in the table: `pb_mmu_init()` checks it earlier, in `plat_init()` (2.8).
 
@@ -766,6 +773,7 @@ changes them only for a new product, never in an update:
   the transfer list's region (`boot.md` 5.4): the images' memory maps keep it free.
 - The image data regions (2.9): an image that a released pb loaded still fits. A region is
   made larger or added, never made smaller or removed.
+- The execution slot's place (2.10): the images in the field are linked for it.
 - The password, where a product uses one: what the secret is derived from (4.4). An
   authentication method is added, never changed (`security.md` 4.7).
 

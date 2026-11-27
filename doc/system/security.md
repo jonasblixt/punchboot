@@ -93,9 +93,10 @@ Security comes first, also before compatibility (`principles.md`): a rule here m
 release accepted, with a decision entry that names it.
 
 **4.1 Only verified code runs next.** In every life cycle state and from every source (a
-partition, the host's stream, in place, installed: `boot.md` 4.5, Open). Verification is the core's (D-027): no hook, board or
-platform makes pb jump to what it refused, they can only stop a boot. There is no source where a
-board authenticates the image itself: the custom source is removed (D-035).
+partition, the host's stream, in place, installed: `boot.md` 4.5, D-100). Verification is the
+core's (D-027): no hook, board or platform makes pb jump to what it refused, they can only stop
+a boot. There is no source where a board authenticates the image itself: the custom source is
+removed (D-035).
 
 **4.2 Every byte pb loads is authenticated before anything runs or is patched.** The header's
 signature and where every part lands are checked before the first payload byte is loaded,

@@ -113,7 +113,14 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   shorten the hash of an image in place by 3.6 % (PoEtato board 1, 2026-11-27: 321536 bytes in
   228.8 ms, 220.8 with the LPCAC, 220.1 with speculation and the FMC's data cache), when the hash
   was software SHA-256, bound by the core, not by the flash. ELS hashes the same in 3.7 ms. An application started with NXP's
-  `SystemInit()` turns them on itself, and turns RAM ECC off, which makes RAMH RAM. A board's static table maps a partition that is
+  `SystemInit()` turns them on itself, and turns RAM ECC off, which makes RAMH RAM.
+  `DIS_MBECC_ERR_DATA` set (its reset value, `NVM_CTRL` 0x0002_0410, RM 17.4.1.47) also keeps
+  a data read of a phrase with an uncorrectable ECC error from being a bus fault: the read
+  returns the bytes as they are. The installed source rests on it (`boot.md` 4.5, D-100): an
+  erase or a write that a power cut ended can leave such phrases in the execution slot, and pb
+  reads the slot's header through the map before it knows whether to copy. A header that reads
+  wrong matches no candidate and the slot is copied again; a read that faulted would stop
+  every boot. pb never clears the bit. A board's static table maps a partition that is
   booted in place at the alias its application is linked for: `MCXN_FLASH_BASE` for one in the
   Secure state, `MCXN_FLASH_NS_BASE` (0) for a Non-secure one.
 - **Crypto engine** (`DRIVERS_NXP_ELS`): ELS (S50) at 0x5005_4000, `plat_init()` sets it up
@@ -134,6 +141,8 @@ the detectors again, at the overdrive voltage and characterised, is for later.
 
 **Not yet in the code (the MCX N port):** unit tests for `nxp_msf1`, on a model of the FMU's
 registers, as `imx_flexspi` has; the driver is in no host test and in no row of `bio.md` 8.
+The installed source (`boot.md` 4.5), and on board 1 a power cut during its copy: the next
+boot reads the torn slot without a fault and copies it again.
 
 ## 4. Security
 
