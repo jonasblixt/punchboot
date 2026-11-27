@@ -412,10 +412,10 @@ by a build that has bpak; a product's build may leave it out (D-061).
 
 ### 4.5 The installed source [optional, CONFIG_BOOT_INSTALL]
 
-Decided in D-100. **Not yet in the code (the MCX N port; a finding when the records take the
-port).** For a board whose systems are partitions on storage that
-nothing runs from (a SPI NOR) and whose code runs from one memory mapped flash, linked for one
-address: the execution slot, a partition that is booted in place (4.1). The board names the slot
+Decided in D-100; the code is `src/boot/install.c` and `load_auth_verify_installed()` in
+`src/boot/boot.c`, tested on pb-host (`tests/integration/test_install.py`). For a board whose
+systems are partitions on storage that nothing runs from (a SPI NOR) and whose code runs from one
+memory mapped flash, linked for one address: the execution slot, a partition that is booted in place (4.1). The board names the slot
 and the partitions installed into it (`board.md` 2.10). The policies don't change: a candidate is
 a system's partition, the execution slot is never a candidate, and it holds a working copy of the
 system booted last.
@@ -428,14 +428,18 @@ An attempt on an installed candidate:
    source's on the execution slot (4.1, 4.2): its header is checked again, its payload hashed
    where it is. If that fails, the attempt goes on with 3: the slot's contents were damaged.
 3. **Verify on the source**: placement (4.3) with the execution slot's mapped range, without
-   the header's place, as the allowed memory (as for the slot in place, 4.1), then every part
-   read from the candidate's partition and hashed, and the payload's hash compared (4.2 steps 4
-   to 6). Nothing is written before this passed, so an image that is refused leaves the
-   installed one as it was, and the next candidate may be it.
-4. **Copy**: the execution slot is erased, the erase units that hold its header first, then the
-   rest of the slot. Each part is written at its load address inside the slot, chunk by chunk.
-   The header is written last, into flash that is already erased: its write erases nothing.
-   The watchdog is kicked per erase unit and per chunk. A power cut leaves a slot without a
+   the header's place, as the allowed memory (as for the slot in place, 4.1); each part starts on
+   a block of the slot and of the source, and no two parts share a block of the slot, which bio
+   writes whole. Then every part read from the candidate's partition and hashed, and the
+   payload's hash compared (4.2 steps 4 to 6). Nothing is written before this passed, so an
+   image that is refused leaves the installed one as it was, and the next candidate may be it.
+4. **Copy**: the execution slot is erased, the erase units that hold its header first and on
+   their own (the board gives the unit, `board.md` 2.10), then the rest of the slot a unit at a
+   time from its end. Each part is written at its load address inside the slot, chunk by chunk,
+   its last block padded with erased bytes. The header is written last, into flash that is
+   already erased: its write erases nothing. It is the source's header read again as it is
+   there: the one step 1 checked lost its signature in the check. The watchdog is kicked per
+   erase unit and per chunk. A power cut leaves a slot without a
    valid header, which matches no candidate: the next attempt copies again, from a source that
    wasn't changed.
 5. **Verify in place**: the in place source's attempt on the execution slot (4.1, 4.2), with the
@@ -469,7 +473,7 @@ An attempt on an installed candidate:
 - Boot time (`principles.md` 4): a boot of the installed system reads the source's header only;
   only a switch of system (an update or a fallback) copies.
 - The slot is written through bio, as any partition (`bio.md`), on a device the board set up as
-  writable.
+  writable and that erases.
 - `boot part` (section 6) of an installed candidate installs it too. The host's stream is never
   installed.
 

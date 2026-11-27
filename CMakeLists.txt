@@ -171,6 +171,7 @@ set(PB_CORE_SOURCES
     src/boot/dtb.c
     src/boot/image_helpers.c
     src/boot/image.c
+    src/boot/install.c
     src/cm/cm_main.c
     src/cm/cm_auth.c
     src/cm/cm_board.c

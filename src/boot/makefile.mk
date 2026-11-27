@@ -4,6 +4,7 @@ src-$(CONFIG_BOOT_POLICY_FIXED) += src/boot/policy_fixed.c
 src-$(CONFIG_BOOT_POLICY_CHAIN) += src/boot/policy_chain.c
 src-$(CONFIG_BOOT_POLICY_AB) += src/boot/ab_state.c
 src-y  += src/boot/image_helpers.c
+src-$(CONFIG_BOOT_INSTALL) += src/boot/install.c
 src-$(CONFIG_BOOT_LINUX) += src/boot/image.c
 src-$(CONFIG_BOOT_ATF) += src/boot/atf.c
 src-$(CONFIG_BOOT_OPTEE) += src/boot/optee.c

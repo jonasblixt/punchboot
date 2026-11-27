@@ -21,6 +21,7 @@
 #include <arch/arch.h>
 #include <boot/boot.h>
 #include <boot/image_helpers.h>
+#include <boot/install.h>
 #include <bpak/bpak.h>
 #include <drivers/partition/static.h>
 #include <pb/arch.h>
@@ -323,6 +324,65 @@ int boot_image_load_and_hash(struct bpak_header *hdr,
     fake.load_result_f = result_f;
     return fake.load_rc;
 }
+
+#ifdef CONFIG_BOOT_INSTALL
+/* The installed source (boot/install.h): this unit's boards install nothing,
+ * so every candidate is loaded or in place, as without it. The install's
+ * flow runs on pb-host (tests/integration/test_install.py) */
+int boot_install_slot(bio_dev_t candidate, bio_dev_t *slot, uintptr_t *base, size_t *size)
+{
+    (void)candidate;
+    (void)slot;
+    (void)base;
+    (void)size;
+    return -PB_ERR_NOT_FOUND;
+}
+
+bool boot_install_is_installed(bio_dev_t source, uintptr_t base, size_t size)
+{
+    (void)source;
+    (void)base;
+    (void)size;
+    fail_msg("Nothing is installed");
+    return false;
+}
+
+int boot_install_check_parts(struct bpak_header *hdr,
+                             bio_dev_t source,
+                             bio_dev_t slot,
+                             uintptr_t base)
+{
+    (void)hdr;
+    (void)source;
+    (void)slot;
+    (void)base;
+    fail_msg("Nothing is installed");
+    return -PB_ERR;
+}
+
+int boot_install_hash_source(struct bpak_header *hdr,
+                             bio_dev_t source,
+                             uint8_t *digest,
+                             size_t digest_size)
+{
+    (void)hdr;
+    (void)source;
+    (void)digest;
+    (void)digest_size;
+    fail_msg("Nothing is installed");
+    return -PB_ERR;
+}
+
+int boot_install_copy(struct bpak_header *hdr, bio_dev_t source, bio_dev_t slot, uintptr_t base)
+{
+    (void)hdr;
+    (void)source;
+    (void)slot;
+    (void)base;
+    fail_msg("Nothing is installed");
+    return -PB_ERR;
+}
+#endif
 
 int boot_image_verify_payload(struct bpak_header *hdr, uint8_t *payload_digest)
 {

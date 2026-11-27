@@ -10,6 +10,7 @@
 #include <arch/arch.h>
 #include <boot/boot.h>
 #include <boot/image_helpers.h>
+#include <boot/install.h>
 #include <bpak/bpak.h>
 #include <drivers/partition/static.h>
 #include <inttypes.h>
@@ -237,6 +238,105 @@ static int auth_verify_in_place(uintptr_t base, size_t size)
     return verify_payload();
 }
 
+/* The header at the end of the candidate's partition, authenticated (boot.md
+ * 4.2, steps 1 to 3) */
+static int read_auth_header(void)
+{
+    lba_t header_lba;
+    int rc;
+
+    /* As in place: a partition without room for a header has none */
+    if (bio_size(boot_device) < (int64_t)sizeof(header))
+        return -PB_ERR_BAD_HEADER;
+
+    header_lba = bio_get_no_of_blocks(boot_device) -
+                 (sizeof(struct bpak_header) / bio_block_size(boot_device));
+
+    rc = bio_read(boot_device, header_lba, sizeof(struct bpak_header), &header);
+
+    if (rc != PB_OK)
+        return rc;
+
+    return boot_image_auth_header(&header);
+}
+
+#ifdef CONFIG_BOOT_INSTALL
+/*
+ * An installed candidate (boot.md 4.5): its partition is the source, and it
+ * runs from the execution slot, verified there as any partition booted in
+ * place. Nothing is written to the slot before the image verified on its
+ * source, so a refused image leaves the installed one as it was. What runs
+ * is what was hashed where it runs: the slot's verification in place, after
+ * the copy, is the one that counts.
+ */
+static int load_auth_verify_installed(bio_dev_t slot, uintptr_t base, size_t size)
+{
+    int rc;
+
+    if (size < sizeof(header))
+        return -PB_ERR_BAD_HEADER;
+
+    /* 1. The candidate's header */
+    rc = read_auth_header();
+
+    if (rc != PB_OK)
+        return rc;
+
+    image_in_place = true;
+
+    /* 2. Installed already: the slot is verified in place. One that fails
+     * was damaged, and is copied again */
+    if (boot_install_is_installed(boot_device, base, size)) {
+        LOG_DBG("Installed already");
+        rc = auth_verify_in_place(base, size);
+
+        if (rc == PB_OK)
+            return PB_OK;
+
+        LOG_ERR("The execution slot doesn't verify (%i): installed again", rc);
+        header_verified = false;
+
+        /* 'header' is the slot's now */
+        rc = read_auth_header();
+
+        if (rc != PB_OK)
+            return rc;
+    }
+
+    /* 3. Verified on the source: placed in the slot without its header,
+     * every part read from the source and hashed. Nothing is written yet */
+    rc = boot_image_verify_parts_in_place(&header, base, size - sizeof(header));
+
+    if (rc != PB_OK)
+        return rc;
+
+    rc = boot_install_check_parts(&header, boot_device, slot, base);
+
+    if (rc != PB_OK)
+        return rc;
+
+    rc = boot_install_hash_source(&header, boot_device, payload_digest, sizeof(payload_digest));
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* Not verify_payload(): the header is handed out after 5 only */
+    rc = boot_image_verify_payload(&header, payload_digest);
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* 4. The copy, the header last */
+    rc = boot_install_copy(&header, boot_device, slot, base);
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* 5. Verified in place, as it runs */
+    return auth_verify_in_place(base, size);
+}
+#endif
+
 static bool has_policy(void)
 {
     return boot_cfg->policy != NULL && boot_cfg->policy->ops != NULL;
@@ -246,7 +346,6 @@ static bool has_policy(void)
 static int load_auth_verify_from_bio(void)
 {
     int rc;
-    lba_t header_lba;
     uintptr_t in_place_base;
     size_t in_place_size;
 
@@ -273,20 +372,19 @@ static int load_auth_verify_from_bio(void)
         return auth_verify_in_place(in_place_base, in_place_size);
     }
 
-    /* As in place: a partition without room for a header has none */
-    if (bio_size(boot_device) < (int64_t)sizeof(header))
-        return -PB_ERR_BAD_HEADER;
+#ifdef CONFIG_BOOT_INSTALL
+    bio_dev_t slot;
 
-    /* Load header located at the end of the partition */
-    header_lba = bio_get_no_of_blocks(boot_device) -
-                 (sizeof(struct bpak_header) / bio_block_size(boot_device));
+    rc = boot_install_slot(boot_device, &slot, &in_place_base, &in_place_size);
 
-    rc = bio_read(boot_device, header_lba, sizeof(struct bpak_header), &header);
+    if (rc == PB_OK)
+        return load_auth_verify_installed(slot, in_place_base, in_place_size);
 
-    if (rc != PB_OK)
+    if (rc != -PB_ERR_NOT_FOUND)
         return rc;
+#endif
 
-    rc = boot_image_auth_header(&header);
+    rc = read_auth_header();
 
     if (rc != PB_OK)
         return rc;

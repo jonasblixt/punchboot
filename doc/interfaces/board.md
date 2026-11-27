@@ -378,35 +378,41 @@ NULL: nothing is loaded. Only a partition that is booted in place boots.
 ### 2.10 Data : install [optional, CONFIG_BOOT_INSTALL]
 
 Decided in D-100, with `boot.md` 4.5 (proposed on the MCX N port's branch, not part of 3.0.0).
-**Not yet in the code (the MCX N port; a finding when the records take the port).**
+`struct boot_install` (`boot/install.h`).
 
-The execution slot and the partitions installed into it (`boot.md` 4.5):
+The execution slot, its erase unit and the partitions installed into it (`boot.md` 4.5):
 
 ```c
-static const uint8_t *board_installed[] = { PART_sys_a, PART_sys_b, NULL };
+static const unsigned char *const board_installed[] = { PART_sys_a, PART_sys_b, NULL };
 
 static const struct boot_install board_install = {
     .slot = PART_exec,           /* booted in place (2.4) */
+    .erase_size = SZ_KiB(8),     /* the slot's erase unit */
     .parts = board_installed,    /* the systems, on a device nothing runs from */
 };
 ```
 
 - The slot is a partition of the board's static mapped table with `STATIC_PART_FLAG_IN_PLACE`
-  (2.4), on a device the board set up as writable, and without `BIO_FLAG_BOOTABLE`: it is never
-  a candidate, also not for `boot part` (`boot.md` 6). A host may write it.
+  (2.4), on a device the board set up as writable and that erases, and without
+  `BIO_FLAG_BOOTABLE`: it is never a candidate, also not for `boot part` (`boot.md` 6). A host
+  may write it.
+- `erase_size` is the slot's erase unit in bytes: whole blocks, and the slot is whole units.
+  The header's units are erased first, on their own.
 - An installed partition is on another device and is not booted in place. The board's policy
   hands these partitions out as candidates (2.5); the slot is none of its candidates.
 - An installed partition may be larger than the slot: what has to fit is the image, whose parts
   placement keeps inside the slot without its header (`boot.md` 4.5, step 3).
 - The member is there with `CONFIG_BOOT_INSTALL` only, which `BOOT_AB_SPECULATIVE` excludes
   (`boot.md` 3.6, item 8): a board that names an install and turns speculative mode on doesn't
-  build.
+  build. `CONFIG_BOOT_INSTALL_CHUNK_kB` is how much is read and written at a time, whole blocks of
+  the slot and of the installed partitions.
 - Placement for an installed candidate is the slot's mapped range (`boot.md` 4.5), as for the slot
   booted in place: no image region is needed (2.9).
 - Fixed once a product ships (section 8): the slot's place is the address the images are linked
   for.
 
-Failure: the data is checked with the board's (section 3). NULL: no partition is installed.
+Failure: the data is checked with the board's (section 3), after the policy and before
+`late_init()`. NULL, or a list that is empty: no partition is installed.
 
 ## 3. The board's data, checked
 
@@ -432,8 +438,10 @@ on the host:
 | `password_auth`                | Mandatory with `CONFIG_CM_AUTH_PASSWORD`                                           |
 | `image_regions`                | No region is empty or wraps, and each is inside what the arch can address. None    |
 |                                | overlaps `pb`, `buffers`, the Firmware Handoff region or `bl_params`' region (2.9) |
-| `install`                      | Optional. The slot is booted in place and isn't bootable; no installed partition   |
-|                                | is booted in place or is the slot; no entry is NULL before the end (2.10)          |
+| `install`                      | Optional. With partitions: the slot is booted in place and isn't bootable, its     |
+|                                | blocks fit the header and a chunk, its erase unit is whole blocks and it is whole  |
+|                                | units; no installed partition is the slot, and one that exists isn't booted in     |
+|                                | place and its blocks fit a chunk (2.10)                                            |
 
 `mmap` isn't in the table: `pb_mmu_init()` checks it earlier, in `plat_init()` (2.8).
 

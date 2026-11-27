@@ -4,7 +4,8 @@ pb's timeouts count microseconds in 32 bits (pb/delay.h), so a time in seconds
 that Kconfig lets through must fit there. Kconfig is where a build's values are
 decided, so these tests read Kconfig as the build does; no device runs.
 
-Also the option of the core's serial download stop (board.md 5.1, F-251).
+Also the option of the core's serial download stop (board.md 5.1, F-251), and
+that speculative mode and the installed source exclude each other (D-100).
 """
 
 from __future__ import annotations
@@ -129,7 +130,8 @@ def test_the_host_s_second_configuration_differs_in_its_watchdog_and_mode_only(
     # pb-host-speculative (F-341) is pb-host with the watchdog fake and A/B's
     # speculative mode. It links the default's libraries, and its tests stand
     # for the default's board: a symbol that drifted apart would be a board
-    # of its own
+    # of its own. Without the installed source, which speculative mode
+    # excludes (boot.md 3.6, item 8)
     default = load_config("host_defconfig")
     speculative = load_config("host_speculative_defconfig")
     differ = {
@@ -138,4 +140,28 @@ def test_the_host_s_second_configuration_differs_in_its_watchdog_and_mode_only(
         if sym.str_value != speculative.syms[name].str_value
     }
 
-    assert differ == {"ENABLE_WATCHDOG", "WATCHDOG_TIMEOUT", "BOOT_AB_SPECULATIVE"}
+    assert differ == {
+        "ENABLE_WATCHDOG",
+        "WATCHDOG_TIMEOUT",
+        "BOOT_AB_SPECULATIVE",
+        "BOOT_INSTALL",
+        "BOOT_INSTALL_CHUNK_kB",
+    }
+
+
+def test_speculative_mode_excludes_the_installed_source(
+    load_config: Callable[[str], Any],
+) -> None:
+    # Its alternation would install on every boot (boot.md 3.6, item 8,
+    # D-100): a build has one or the other, and a board's 'install' member
+    # is there only with BOOT_INSTALL
+    kconf = load_config("host_defconfig")
+    install = kconf.syms["BOOT_INSTALL"]
+    assert install.str_value == "y"
+
+    kconf.syms["ENABLE_WATCHDOG"].set_value("y")
+    kconf.syms["BOOT_AB_SPECULATIVE"].set_value("y")
+
+    assert install.str_value == "n"
+    install.set_value("y")
+    assert install.str_value == "n"

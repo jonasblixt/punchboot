@@ -264,6 +264,8 @@ static int setup_host_nor(void **state)
 
     bio_reset();
     conformance_device(host_nor_init(UU_DISK, "Host NOR"), &file_fault);
+    /* A NOR's erase, a block at a time (the installed source's slot) */
+    bio_conformance_erases = true;
     return 0;
 }
 

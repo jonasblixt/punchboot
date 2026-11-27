@@ -13,6 +13,7 @@
 #include <boot/boot.h>
 #include <bpak/bpak.h>
 #include <bpak/id.h>
+#include <pb/crypto.h>
 #include <pb/errors.h>
 #include <stdbool.h>
 #include <string.h>
@@ -121,6 +122,18 @@ int boot_image_copy_and_hash(struct bpak_header *source_hdr,
                              size_t payload_digest_size);
 
 int boot_image_verify_payload(struct bpak_header *hdr, uint8_t *payload_digest);
+
+/**
+ * The header's hash as pb's kind and its digest's length: the one mapping of
+ * bpak's hash_kind, for the header's hash, the payload's and its check
+ *
+ * @param[in] hdr The header
+ * @param[out] kind pb's hash
+ * @param[out] length The digest's length in bytes
+ *
+ * @return PB_OK, or -PB_ERR_UNKNOWN_HASH
+ */
+int boot_image_hash_kind(const struct bpak_header *hdr, hash_t *kind, size_t *length);
 
 /**
  * The header of the image this boot verified (board.md 5.3), for a board that
