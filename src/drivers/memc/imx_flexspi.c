@@ -618,6 +618,22 @@ static int imx_flexspi_mem_probe(const struct flexspi_nor_config *nor_config)
     int rc;
     uint8_t cmd_buf[4];
 
+    if (nor_config->time_reset_us != 0) {
+        rc = imx_flexspi_xfer(
+            nor_config->port, nor_config->lut_id_reset_enable, 0, FLEXSPI_COMMAND, NULL, 0);
+
+        if (rc != 0)
+            return rc;
+
+        rc = imx_flexspi_xfer(
+            nor_config->port, nor_config->lut_id_reset, 0, FLEXSPI_COMMAND, NULL, 0);
+
+        if (rc != 0)
+            return rc;
+
+        pb_delay_us(nor_config->time_reset_us);
+    }
+
     rc = imx_flexspi_xfer(
         nor_config->port, nor_config->lut_id_read_id, 0, FLEXSPI_READ, cmd_buf, sizeof(cmd_buf));
 

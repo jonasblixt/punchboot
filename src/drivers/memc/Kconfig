@@ -1,7 +1,20 @@
+# Selected by the platforms whose SoC has it (platform.md 6.1)
+config HAVE_NXP_MSF1
+    bool
+
 menu "Memory controllers"
 
 config IMX_FLEXSPI
     bool "i.MX FlexSPI NOR"
-    depends on SOC_FAMILY_IMX
+    depends on SOC_FAMILY_IMX || SOC_FAMILY_MCX
+    help
+        NXP's FlexSPI with a NOR flash, as on the i.MX RT and the MCX N.
+
+config DRIVERS_NXP_MSF1
+    bool "NXP on-chip flash (FMU, MCX N)"
+    depends on HAVE_NXP_MSF1
+    help
+        The on-chip flash as one block device of 8 KiB sectors, erased
+        and programmed with the FMU's commands.
 
 endmenu

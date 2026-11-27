@@ -11,6 +11,7 @@
  */
 
 #include <arch/arch.h>
+#include <drivers/memc/nxp_msf1.h>
 #include <drivers/usb/imx_ci_udc.h>
 #include <drivers/wdog/nxp_wwdt.h>
 #include <pb/console.h>
@@ -61,6 +62,36 @@ int mcxn_clock_set_div(uintptr_t reg, unsigned int div)
     mmio_write_32(reg, MCXN_CLKDIV_DIV(div));
     return mmio_poll_32(reg, MCXN_CLKDIV_UNSTAB, 0, MMIO_POLL_HANDSHAKE);
 }
+
+#ifdef CONFIG_DRIVERS_NXP_MSF1
+/* The FMC's cache and the core's LPCAC, which caches the flash on the code
+ * bus: each clear bit is set, then cleared (RM 4.3, 4.6.1.2) */
+static void flash_caches_clear(void)
+{
+    mmio_setbits_32(MCXN_SYSCON_NVM_CTRL, MCXN_NVM_CTRL_CLR_FLASH_CACHE);
+    mmio_clrbits_32(MCXN_SYSCON_NVM_CTRL, MCXN_NVM_CTRL_CLR_FLASH_CACHE);
+    mmio_setbits_32(MCXN_SYSCON_LPCAC_CTRL, MCXN_LPCAC_CTRL_CLR_LPCAC);
+    mmio_clrbits_32(MCXN_SYSCON_LPCAC_CTRL, MCXN_LPCAC_CTRL_CLR_LPCAC);
+}
+
+int mcxn_flash_init(const unsigned char *uuid)
+{
+    static struct nxp_msf1_config flash = {
+        .name = "Internal flash",
+        .fmu_base = MCXN_FMU_BASE,
+        .map_base = MCXN_FLASH_BASE,
+        .size = MCXN_FLASH_SIZE,
+        .caches_clear = flash_caches_clear,
+    };
+
+    /* The flash's program and erase timing (NXP's mflash driver does the
+     * same; the FMU chapter says nothing of it) */
+    mmio_setbits_32(MCXN_SYSCON_CLOCK_CTRL, MCXN_CLOCK_CTRL_FRO12MHZ_ENA);
+
+    flash.uuid = uuid;
+    return nxp_msf1_init(&flash);
+}
+#endif
 
 /*
  * The tick: CTIMER0 from FRO_12M, prescaled to 1 MHz. FRO_12M (SIRC) runs

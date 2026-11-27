@@ -82,6 +82,22 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   the crystal (`MCXN_SOSC_HZ`).
 - **Info**: `MCX N`, the revision from SYSCON `DIEID` (A1 on PoEtato's N247), the core's clock
   from SCG `CSR` and SYSCON `AHBCLKDIV`.
+- **Internal flash** (`DRIVERS_NXP_MSF1`): `mcxn_flash_init()` registers the 2 MiB as one block
+  device of 8 KiB sectors with the board's UUID (`drivers/memc/nxp_msf1.h`); a board with it sets
+  `CONFIG_BIO_MAX_BLOCK_SIZE` to 8192. The FMU's commands, RM 8.3: Erase Sector and Program Page,
+  each with its phrase or page written through the map at 0x1000_0000. The flash's program and
+  erase timing runs on FRO_12M, which SYSCON `CLOCK_CTRL` bit 3 gives the flash, and which
+  `mcxn_flash_init()` turns on first (the FMU chapter doesn't say so; NXP's `mflash` driver does
+  it): without it an erase never ends, and a read of the flash after it is a bus fault. After each
+  command the FMC's cache and the LPCAC are cleared. The flash is mapped for an application at 0
+  (`MCXN_FLASH_NS_BASE`), where a board's static table maps a partition that is booted in place.
+- **FlexSPI** (`IMX_FLEXSPI`): the i.MX RT's controller, FlexSPI0 at 0x500C_8000; the board gives
+  its pins, its clock (SYSCON `FLEXSPICLKSEL`, `FLEXSPICLKDIV`) and its flash. IP commands only,
+  so the CACHE64 in front of the AHB window is not involved. A flash with a mode of its own that
+  outlives a reset of the SoC gets a software reset before the probe (`time_reset_us`).
+
+**Not yet in the code (the MCX N port):** unit tests for `nxp_msf1`, on a model of the FMU's
+registers, as `imx_flexspi` has; the driver is in no host test and in no row of `bio.md` 8.
 
 ## 4. Security
 
@@ -98,6 +114,10 @@ the detectors again, at the overdrive voltage and characterised, is for later.
 
 `src/plat/mcxn/link.lds`: pb in the ROM's load window (section 2), the buffers (default 0x3000_0000,
 96 KiB, `makefile.mk`) and the Firmware Handoff region in the SRAM. No DRAM.
+
+The SRAM is RAMA to RAMG, 0x3000_0000 to 0x3006_0000. RAMH (0x3006_0000 to 0x3006_7FFF) holds the
+ECC of RAMB and RAMX out of reset, and an access to it is a bus fault (RM Table 16, note 3; seen on
+board 1, a PoEtato with the MCXN247, 2026-11-27). The link refuses buffers or a region there.
 
 ## 6. The image stage
 
@@ -121,3 +141,9 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | The unique id and the device UUID               | PoEtato board 1: `0947c51f-e428-3888-bd64-`          |
 |                                                 | `24246a5c370b`, the UUIDv3 of the IFR's 16 bytes      |
 |                                                 | computed on the host                                  |
+| The internal flash: erase, write, verify; an    | PoEtato board 1, 2026-11-27, `punchboot part` on its  |
+| odd length; a write without an erase refused    | spare partition (896 KiB): erase 0.3 s, write 4.9 s   |
+| (`-PB_ERR_IO`), the content unchanged           |                                                       |
+| The QSPI (S25FL064L) after a warm reset:        | PoEtato board 1: erase 6.4 s, write 3.7 s and verify  |
+| erase, write, verify, an odd length; 8 MiB read | 1.1 s a MiB; two reads of the 8 MiB the same          |
+| twice                                           |                                                       |

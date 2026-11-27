@@ -1,0 +1,324 @@
+/**
+ * Punch BOOT
+ *
+ * Copyright (C) 2026 Jonas Blixt <jonas@blxt.se>
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * NXP's on-chip flash through its FMU (include/drivers/memc/nxp_msf1.h).
+ * The command write sequence is the MCX N RM's (Rev. 7, 8.3.1.1, Figure 10):
+ * launch the command, write the phrase or the page through the map once
+ * PEWEN allows it, clear PERDY, wait for CCIF.
+ *
+ * pb runs from RAM, so nothing is fetched from the flash while a command
+ * runs: no read-while-write rule to keep (RM 8.3.2).
+ */
+
+#include <drivers/memc/nxp_msf1.h>
+#include <pb/bio.h>
+#include <pb/delay.h>
+#include <pb/errors.h>
+#include <pb/mmio.h>
+#include <pb/pb.h>
+#include <string.h>
+
+#define FMU_FSTAT                   0x00
+#define FMU_FCTRL                   0x08
+#define FMU_FCCOB0                  0x10
+
+#define FCTRL_ABTREQ                BIT(24)
+
+#define FSTAT_FAIL                  BIT(0)
+#define FSTAT_CMDABT                BIT(2)
+#define FSTAT_PVIOL                 BIT(4)
+#define FSTAT_ACCERR                BIT(5)
+#define FSTAT_CCIF                  BIT(7)
+#define FSTAT_PEWEN_MASK            (0x3u << 24)
+#define FSTAT_PEWEN_PHRASE          (0x1u << 24)
+#define FSTAT_PEWEN_PAGE            (0x2u << 24)
+#define FSTAT_PERDY                 BIT(31)
+#define FSTAT_ERRORS                (FSTAT_CMDABT | FSTAT_PVIOL | FSTAT_ACCERR)
+
+#define FCMD_PGMPG                  0x23 /* Program Page */
+#define FCMD_ERSSCR                 0x42 /* Erase Sector */
+
+#define PHRASE_SIZE                 16
+
+/*
+ * The bounds (drivers.md 3). The MCX N data sheet (Rev. 8.2, Table 42)
+ * gives Erase Sector 22 ms and Program Page 750 us at most, measured from
+ * PERDY's clear; the bound is twice that. The write phase (PEWEN, PERDY)
+ * waits for the FMU alone, a few cycles: the bound is a millisecond, as
+ * for a command that is still running when the next one starts.
+ */
+#define NXP_MSF1_ERASE_TIMEOUT_us   (2 * 22000)
+#define NXP_MSF1_PROGRAM_TIMEOUT_us (2 * 750)
+#define NXP_MSF1_PHASE_TIMEOUT_us   1000
+
+static const struct nxp_msf1_config *cfg;
+
+/* A command that didn't end is aborted, so that the flash can be read
+ * again: a read while a command runs is a bus fault (RM 8.3.2). An abort
+ * may take longer than the command (RM 8.3.1.1.4): bounded as an erase */
+static void command_abort(void)
+{
+    struct pb_timeout to;
+
+    mmio_setbits_32(cfg->fmu_base + FMU_FCTRL, FCTRL_ABTREQ);
+    pb_timeout_init_us(&to, NXP_MSF1_ERASE_TIMEOUT_us);
+
+    while (!(mmio_read_32(cfg->fmu_base + FMU_FSTAT) & FSTAT_CCIF)) {
+        if (pb_timeout_has_expired(&to)) {
+            LOG_ERR("The abort didn't end");
+            return;
+        }
+    }
+
+    mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_ERRORS);
+
+    if (cfg->caches_clear != NULL)
+        cfg->caches_clear();
+}
+
+static uint32_t fstat(void)
+{
+    return mmio_read_32(cfg->fmu_base + FMU_FSTAT);
+}
+
+static int wait_fstat(uint32_t mask, uint32_t value, uint32_t timeout_us, const char *what)
+{
+    struct pb_timeout to;
+
+    pb_timeout_init_us(&to, timeout_us);
+
+    while ((fstat() & mask) != value) {
+        if (pb_timeout_has_expired(&to)) {
+            LOG_ERR("Timeout, %s (FSTAT 0x%08x)", what, fstat());
+            return -PB_ERR_TIMEOUT;
+        }
+    }
+
+    return PB_OK;
+}
+
+/* Starts 'fcmd' and waits until the FMU takes the writes to the map that
+ * PEWEN 'pewen' allows */
+static int command_start(uint8_t fcmd, uint32_t pewen)
+{
+    int rc;
+
+    rc = wait_fstat(FSTAT_CCIF, FSTAT_CCIF, NXP_MSF1_PHASE_TIMEOUT_us, "the FMU is busy");
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* A previous error blocks the launch: the first write clears it */
+    if (fstat() & FSTAT_ERRORS)
+        mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_ERRORS);
+
+    mmio_write_32(cfg->fmu_base + FMU_FCCOB0, fcmd);
+    mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_CCIF);
+
+    /* A command the FMU refuses ends at once, CCIF with an error, and
+     * PEWEN never sets */
+    struct pb_timeout to;
+    uint32_t status;
+
+    pb_timeout_init_us(&to, NXP_MSF1_PHASE_TIMEOUT_us);
+
+    for (;;) {
+        status = fstat();
+
+        if ((status & FSTAT_PEWEN_MASK) == pewen)
+            return PB_OK;
+
+        if ((status & FSTAT_CCIF) && (status & (FSTAT_ERRORS | FSTAT_FAIL))) {
+            LOG_ERR("Command 0x%02x refused (FSTAT 0x%08x)", fcmd, status);
+            mmio_write_32(cfg->fmu_base + FMU_FSTAT, status & FSTAT_ERRORS);
+            return -PB_ERR_IO;
+        }
+
+        if (pb_timeout_has_expired(&to)) {
+            LOG_ERR("Timeout, PEWEN (FSTAT 0x%08x)", status);
+            command_abort();
+            return -PB_ERR_TIMEOUT;
+        }
+    }
+}
+
+/* After the writes to the map: PERDY, cleared to run the operation, then
+ * CCIF and the result */
+static int command_finish(uint32_t timeout_us)
+{
+    uint32_t status;
+    int rc;
+
+    rc = wait_fstat(FSTAT_PERDY, FSTAT_PERDY, NXP_MSF1_PHASE_TIMEOUT_us, "PERDY");
+
+    if (rc == PB_OK) {
+        mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_PERDY);
+        rc = wait_fstat(FSTAT_CCIF, FSTAT_CCIF, timeout_us, "the command");
+    }
+
+    if (rc != PB_OK) {
+        command_abort();
+        return rc;
+    }
+
+    if (cfg->caches_clear != NULL)
+        cfg->caches_clear();
+
+    status = fstat();
+
+    if (status & (FSTAT_ERRORS | FSTAT_FAIL)) {
+        LOG_ERR("FSTAT 0x%08x", status);
+        mmio_write_32(cfg->fmu_base + FMU_FSTAT, status & FSTAT_ERRORS);
+        return -PB_ERR_IO;
+    }
+
+    return PB_OK;
+}
+
+static int erase_sector(uintptr_t offset)
+{
+    volatile uint32_t *dst = (volatile uint32_t *)(cfg->map_base + offset);
+    int rc;
+
+    rc = command_start(FCMD_ERSSCR, FSTAT_PEWEN_PHRASE);
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* A phrase in the sector selects it; the data isn't used */
+    for (unsigned int i = 0; i < PHRASE_SIZE / 4; i++)
+        dst[i] = 0xffffffff;
+
+    return command_finish(NXP_MSF1_ERASE_TIMEOUT_us);
+}
+
+static bool all_ones(const void *p, size_t length)
+{
+    const uint8_t *b = p;
+
+    for (size_t i = 0; i < length; i++) {
+        if (b[i] != 0xff)
+            return false;
+    }
+
+    return true;
+}
+
+static int program_page(uintptr_t offset, const uint8_t *data)
+{
+    volatile uint32_t *dst = (volatile uint32_t *)(cfg->map_base + offset);
+    int rc;
+
+    if (all_ones(data, NXP_MSF1_PAGE_SIZE))
+        return PB_OK;
+
+    if (!all_ones((const void *)(cfg->map_base + offset), NXP_MSF1_PAGE_SIZE)) {
+        LOG_ERR("0x%08x isn't erased", (unsigned int)offset);
+        return -PB_ERR_IO;
+    }
+
+    rc = command_start(FCMD_PGMPG, FSTAT_PEWEN_PAGE);
+
+    if (rc != PB_OK)
+        return rc;
+
+    /* 32 words in order, from the page's first (RM 8.3.2.11) */
+    for (unsigned int i = 0; i < NXP_MSF1_PAGE_SIZE / 4; i++) {
+        uint32_t word;
+
+        memcpy(&word, data + 4 * i, sizeof(word));
+        dst[i] = word;
+    }
+
+    return command_finish(NXP_MSF1_PROGRAM_TIMEOUT_us);
+}
+
+static int nxp_msf1_read(bio_dev_t dev, lba_t lba, size_t length, void *buf)
+{
+    (void)dev;
+
+    memcpy(buf, (const void *)(cfg->map_base + (uintptr_t)lba * NXP_MSF1_SECTOR_SIZE), length);
+    return PB_OK;
+}
+
+static int nxp_msf1_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
+{
+    uintptr_t offset = (uintptr_t)lba * NXP_MSF1_SECTOR_SIZE;
+    const uint8_t *data = buf;
+    int rc;
+
+    (void)dev;
+
+    for (size_t done = 0; done < length; done += NXP_MSF1_PAGE_SIZE) {
+        rc = program_page(offset + done, data + done);
+
+        if (rc != PB_OK)
+            return rc;
+    }
+
+    return PB_OK;
+}
+
+static int nxp_msf1_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+{
+    int rc;
+
+    (void)dev;
+
+    for (size_t i = 0; i < count; i++) {
+        rc = erase_sector((uintptr_t)(first_lba + i) * NXP_MSF1_SECTOR_SIZE);
+
+        if (rc != PB_OK)
+            return rc;
+    }
+
+    return PB_OK;
+}
+
+int nxp_msf1_init(const struct nxp_msf1_config *config)
+{
+    bio_dev_t dev;
+    int rc;
+
+    if (config->size == 0 || (config->size % NXP_MSF1_SECTOR_SIZE) != 0)
+        return -PB_ERR_PARAM;
+
+    cfg = config;
+
+    /* The FMU's initialisation from IFR1 ends with CCIF set; FAIL then
+     * means its parameters didn't load and it takes no command (RM 8.5) */
+    rc = wait_fstat(FSTAT_CCIF, FSTAT_CCIF, NXP_MSF1_PHASE_TIMEOUT_us, "initialisation");
+
+    if (rc != PB_OK)
+        return rc;
+
+    if (fstat() & FSTAT_FAIL) {
+        LOG_ERR("The FMU didn't initialise (FSTAT 0x%08x)", fstat());
+        return -PB_ERR_IO;
+    }
+
+    dev = bio_allocate(0,
+                       config->size / NXP_MSF1_SECTOR_SIZE - 1,
+                       NXP_MSF1_SECTOR_SIZE,
+                       config->uuid,
+                       config->name);
+
+    if (dev < 0)
+        return dev;
+
+    rc = bio_set_ios(dev, nxp_msf1_read, nxp_msf1_write);
+
+    if (rc != PB_OK)
+        return rc;
+
+    rc = bio_set_ios_erase(dev, nxp_msf1_erase);
+
+    if (rc != PB_OK)
+        return rc;
+
+    return bio_set_flags(dev, BIO_FLAG_WRITABLE | BIO_FLAG_VISIBLE | BIO_FLAG_ERASE_BEFORE_WRITE);
+}

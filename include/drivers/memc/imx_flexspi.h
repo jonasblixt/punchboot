@@ -146,6 +146,13 @@ struct flexspi_nor_config {
     uint8_t lut_id_write;
     uint8_t lut_id_wr_enable;
     uint8_t lut_id_wr_disable;
+    /* A software reset before the probe, for a flash that keeps a mode of
+     * its own over a reset of the SoC, such as 4-byte addressing: the two
+     * sequences (RSTEN 66h, RST 99h on most), then time_reset_us for the
+     * flash to come back. 0: no reset */
+    uint32_t time_reset_us;
+    uint8_t lut_id_reset_enable;
+    uint8_t lut_id_reset;
 };
 
 struct flexspi_core_config {
