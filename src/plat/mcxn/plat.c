@@ -11,8 +11,10 @@
  */
 
 #include <arch/arch.h>
+#include <drivers/usb/imx_ci_udc.h>
 #include <drivers/wdog/nxp_wwdt.h>
 #include <pb/console.h>
+#include <pb/delay.h>
 #include <pb/mmio.h>
 #include <pb/mmio_poll.h>
 #include <pb/pb.h>
@@ -289,6 +291,81 @@ int plat_init(void)
      * Mbed TLS up (crypto.md 2, D-086) */
     return PB_OK;
 }
+
+#ifdef CONFIG_MCXN_CM_USB1
+/*
+ * Command mode's USB (platform.md 3.10): USB1, the high-speed controller.
+ * Its PHY's PLL makes 480 MHz from the crystal, set up as NXP's
+ * CLOCK_EnableUsbhsPhyPllClock() and USB_EhciPhyInit() do (MCUXpresso SDK):
+ * the PLL's divider by its multiplier (20 for 24 MHz), the trims the IFR
+ * has overridden, low-speed devices through a hub, and NXP's board values
+ * for the transmitter's calibration. The controller is the i.MX's ChipIdea
+ * (imx_ci_udc), its registers where the i.MX RT has them.
+ */
+static int usb_pll_div_sel(unsigned int multiplier)
+{
+    static const uint8_t multipliers[] = { 15, 16, 20, 22, 24, 25, 30, 40 };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(multipliers); i++) {
+        if (multipliers[i] == multiplier)
+            return (int)i;
+    }
+
+    return -PB_ERR_PARAM;
+}
+
+int plat_cm_init(void)
+{
+    const uintptr_t phy = MCXN_USBPHY_BASE;
+    int div_sel = usb_pll_div_sel(480000000u / CONFIG_MCXN_SOSC_HZ);
+    int rc;
+
+    if (div_sel < 0 || 480000000u % CONFIG_MCXN_SOSC_HZ != 0)
+        return -PB_ERR_PARAM;
+
+    /* The PHY's analog supply: SCG's LDO, on with the crystal */
+    rc = mmio_poll_32(
+        MCXN_SCG_LDOCSR, MCXN_SCG_LDOCSR_VOUT_OK, MCXN_SCG_LDOCSR_VOUT_OK, MMIO_POLL_HANDSHAKE);
+    if (rc != PB_OK)
+        return rc;
+
+    mmio_setbits_32(MCXN_SYSCON_CLOCK_CTRL,
+                    MCXN_CLOCK_CTRL_CLKIN_ENA | MCXN_CLOCK_CTRL_CLKIN_ENA_FM_USBH_LPT);
+    rc = mcxn_clock_enable(MCXN_GATE_USB_HS);
+    if (rc != PB_OK)
+        return rc;
+    rc = mcxn_clock_enable(MCXN_GATE_USB_HS_PHY);
+    if (rc != PB_OK)
+        return rc;
+
+    mmio_write_32(phy + MCXN_USBPHY_CTRL_CLR, MCXN_USBPHY_CTRL_SFTRST);
+    mmio_write_32(phy + MCXN_USBPHY_ANACTRL_SET, MCXN_USBPHY_ANACTRL_LVI_EN);
+    mmio_write_32(phy + MCXN_USBPHY_PLL_SIC_SET, MCXN_USBPHY_PLL_REG_ENABLE);
+    pb_delay_us(15);
+    mmio_write_32(phy + MCXN_USBPHY_PLL_SIC_SET, MCXN_USBPHY_PLL_POWER);
+    mmio_clrsetbits_32(
+        phy + MCXN_USBPHY_PLL_SIC, MCXN_USBPHY_PLL_DIV_SEL_MASK, MCXN_USBPHY_PLL_DIV_SEL(div_sel));
+    mmio_write_32(phy + MCXN_USBPHY_PLL_SIC_CLR, MCXN_USBPHY_PLL_BYPASS);
+    mmio_write_32(phy + MCXN_USBPHY_PLL_SIC_SET, MCXN_USBPHY_PLL_EN_USB_CLKS);
+    mmio_write_32(phy + MCXN_USBPHY_CTRL_CLR, MCXN_USBPHY_CTRL_CLKGATE);
+    mmio_write_32(phy + MCXN_USBPHY_PWD, 0);
+    rc = mmio_poll_32(
+        phy + MCXN_USBPHY_PLL_SIC, MCXN_USBPHY_PLL_LOCK, MCXN_USBPHY_PLL_LOCK, MMIO_POLL_PLL_LOCK);
+    if (rc != PB_OK)
+        return rc;
+
+    mmio_write_32(phy + MCXN_USBPHY_TRIM_OVERRIDE_EN, 0x1f);
+    mmio_write_32(phy + MCXN_USBPHY_CTRL_SET,
+                  MCXN_USBPHY_CTRL_ENUTMILEVEL2 | MCXN_USBPHY_CTRL_ENUTMILEVEL3);
+    mmio_write_32(phy + MCXN_USBPHY_PWD, 0);
+    mmio_clrsetbits_32(phy + MCXN_USBPHY_TX,
+                       MCXN_USBPHY_TX_CAL_MASK,
+                       MCXN_USBPHY_TX_D_CAL(4) | MCXN_USBPHY_TX_TXCAL45DP(7) |
+                           MCXN_USBPHY_TX_TXCAL45DM(7));
+
+    return imx_ci_udc_init(MCXN_USBHS_BASE);
+}
+#endif
 
 void plat_reset(void)
 {

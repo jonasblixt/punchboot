@@ -15,173 +15,208 @@
 #define INCLUDE_PLAT_MCXN_MCXN_H
 
 /* System memory map (RM Table 16), Secure aliases */
-#define MCXN_FLASH_BASE                 0x10000000 /* 2 MiB, two 1 MiB banks */
-#define MCXN_IFR1_BANK0_BASE            0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
-#define MCXN_SRAM_BASE                  0x30000000 /* RAMA to RAMH, 416 KiB */
-#define MCXN_SRAM_END                   0x30068000
+#define MCXN_FLASH_BASE                       0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
+#define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMH, 416 KiB */
+#define MCXN_SRAM_END                         0x30068000
 
 /* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
-#define MCXN_UUID                       MCXN_IFR1_BANK0_BASE
+#define MCXN_UUID                             MCXN_IFR1_BANK0_BASE
 
 /* SYSCON0 */
-#define MCXN_SYSCON_BASE                0x50000000
-#define MCXN_SYSCON_PRESETCTRLCLR(n)    (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
-#define MCXN_SYSCON_PRESETCTRL(n)       (MCXN_SYSCON_BASE + 0x100 + 4 * (n))
-#define MCXN_SYSCON_AHBCLKCTRLSET(n)    (MCXN_SYSCON_BASE + 0x220 + 4 * (n))
-#define MCXN_SYSCON_CTIMERCLKSEL(n)     (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
-#define MCXN_SYSCON_FCCLKSEL(n)         (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
-#define MCXN_SYSCON_AHBCLKDIV           (MCXN_SYSCON_BASE + 0x380)
-#define MCXN_SYSCON_WDT0CLKDIV          (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
-#define MCXN_SYSCON_CTIMERCLKDIV(n)     (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
-#define MCXN_SYSCON_FLEXCOMMCLKDIV(n)   (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
-#define MCXN_SYSCON_CLOCK_CTRL          (MCXN_SYSCON_BASE + 0xa18)
-#define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA (1u << 6) /* clk_1m to the clock generation */
-#define MCXN_SYSCON_CTIMERGLOBALSTARTEN (MCXN_SYSCON_BASE + 0xe40)
-#define MCXN_SYSCON_DEVICE_ID0          (MCXN_SYSCON_BASE + 0xff8)
-#define MCXN_SYSCON_DIEID               (MCXN_SYSCON_BASE + 0xffc)
+#define MCXN_SYSCON_BASE                      0x50000000
+#define MCXN_SYSCON_PRESETCTRLCLR(n)          (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
+#define MCXN_SYSCON_PRESETCTRL(n)             (MCXN_SYSCON_BASE + 0x100 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKCTRLSET(n)          (MCXN_SYSCON_BASE + 0x220 + 4 * (n))
+#define MCXN_SYSCON_CTIMERCLKSEL(n)           (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
+#define MCXN_SYSCON_FCCLKSEL(n)               (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKDIV                 (MCXN_SYSCON_BASE + 0x380)
+#define MCXN_SYSCON_WDT0CLKDIV                (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
+#define MCXN_SYSCON_CTIMERCLKDIV(n)           (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
+#define MCXN_SYSCON_FLEXCOMMCLKDIV(n)         (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
+#define MCXN_SYSCON_CLOCK_CTRL                (MCXN_SYSCON_BASE + 0xa18)
+#define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA       (1u << 6) /* clk_1m to the clock generation */
+#define MCXN_CLOCK_CTRL_CLKIN_ENA             (1u << 5)
+#define MCXN_CLOCK_CTRL_CLKIN_ENA_FM_USBH_LPT (1u << 1)
+#define MCXN_SYSCON_CTIMERGLOBALSTARTEN       (MCXN_SYSCON_BASE + 0xe40)
+#define MCXN_SYSCON_DEVICE_ID0                (MCXN_SYSCON_BASE + 0xff8)
+#define MCXN_SYSCON_DIEID                     (MCXN_SYSCON_BASE + 0xffc)
 
 /* A clock divider (SYSCON *CLKDIV): DIV + 1, held in reset or halted */
-#define MCXN_CLKDIV_DIV(x)              ((x) & 0xff)
-#define MCXN_CLKDIV_RESET               (1u << 29)
-#define MCXN_CLKDIV_HALT                (1u << 30)
-#define MCXN_CLKDIV_UNSTAB              (1u << 31)
+#define MCXN_CLKDIV_DIV(x)                    ((x) & 0xff)
+#define MCXN_CLKDIV_RESET                     (1u << 29)
+#define MCXN_CLKDIV_HALT                      (1u << 30)
+#define MCXN_CLKDIV_UNSTAB                    (1u << 31)
 
 /* A block's clock gate and its reset have the same register index and bit
  * (AHBCLKCTRLn, PRESETCTRLn): mcxn_clock_enable() opens one and releases the
  * other */
-#define MCXN_GATE_PORT0                 0, 13
-#define MCXN_GATE_PORT1                 0, 14
-#define MCXN_GATE_LP_FLEXCOMM(n)        1, (11 + (n))
-#define MCXN_GATE_CTIMER0               1, 26
+#define MCXN_GATE_PORT0                       0, 13
+#define MCXN_GATE_PORT1                       0, 14
+#define MCXN_GATE_LP_FLEXCOMM(n)              1, (11 + (n))
+#define MCXN_GATE_CTIMER0                     1, 26
+#define MCXN_GATE_USB_HS                      2, 16
+#define MCXN_GATE_USB_HS_PHY                  2, 17
 /* A gate without a reset of its own: mcxn_clock_gate_open() */
-#define MCXN_GATE_WWDT0                 0, 28
+#define MCXN_GATE_WWDT0                       0, 28
 
 /* Clock selects */
-#define MCXN_CTIMERCLKSEL_FRO12M        4
-#define MCXN_FCCLKSEL_FRO12M            2
+#define MCXN_CTIMERCLKSEL_FRO12M              4
+#define MCXN_FCCLKSEL_FRO12M                  2
 
 /* SCG0: the system clock generator */
-#define MCXN_SCG_BASE                   0x50044000
-#define MCXN_SCG_CSR                    (MCXN_SCG_BASE + 0x010)
-#define MCXN_SCG_CSR_SCS(x)             (((x) >> 24) & 0xf)
-#define MCXN_SCG_SCS_SIRC               2
-#define MCXN_SCG_SCS_FIRC               3
-#define MCXN_SCG_SIRCCSR                (MCXN_SCG_BASE + 0x200)
-#define MCXN_SCG_SIRCCSR_PERIPH_EN      (1u << 5) /* FRO_12M to the peripherals */
-#define MCXN_SCG_FIRCCFG                (MCXN_SCG_BASE + 0x308)
-#define MCXN_SCG_FIRCCFG_144MHZ         (1u << 0) /* else 48 MHz */
+#define MCXN_SCG_BASE                         0x50044000
+#define MCXN_SCG_CSR                          (MCXN_SCG_BASE + 0x010)
+#define MCXN_SCG_CSR_SCS(x)                   (((x) >> 24) & 0xf)
+#define MCXN_SCG_SCS_SIRC                     2
+#define MCXN_SCG_SCS_FIRC                     3
+#define MCXN_SCG_SIRCCSR                      (MCXN_SCG_BASE + 0x200)
+#define MCXN_SCG_SIRCCSR_PERIPH_EN            (1u << 5) /* FRO_12M to the peripherals */
+#define MCXN_SCG_FIRCCFG                      (MCXN_SCG_BASE + 0x308)
+#define MCXN_SCG_FIRCCFG_144MHZ               (1u << 0) /* else 48 MHz */
 
-#define MCXN_SCG_TRIM_LOCK              (MCXN_SCG_BASE + 0x008)
-#define MCXN_SCG_TRIM_UNLOCK            0x5a5a0001
-#define MCXN_SCG_RCCR                   (MCXN_SCG_BASE + 0x014)
-#define MCXN_SCG_RCCR_SCS(x)            (((x) & 0xf) << 24)
-#define MCXN_SCG_SCS_APLL               5
-#define MCXN_SCG_SOSCCSR                (MCXN_SCG_BASE + 0x100)
-#define MCXN_SCG_SOSCCSR_SOSCEN         (1u << 0)
-#define MCXN_SCG_SOSCCSR_SOSCCM         (1u << 16) /* The clock monitor */
-#define MCXN_SCG_SOSCCSR_LK             (1u << 23)
-#define MCXN_SCG_SOSCCSR_SOSCVLD        (1u << 24)
-#define MCXN_SCG_SOSCCSR_SOSCERR        (1u << 26)
-#define MCXN_SCG_SOSCCFG                (MCXN_SCG_BASE + 0x108)
-#define MCXN_SCG_SOSCCFG_EREFS          (1u << 2) /* A crystal, not an external clock */
-#define MCXN_SCG_SOSCCFG_RANGE(x)       (((x) & 0x3) << 4)
-#define MCXN_SCG_APLLCSR                (MCXN_SCG_BASE + 0x500)
-#define MCXN_SCG_APLLCSR_PWREN          (1u << 0)
-#define MCXN_SCG_APLLCSR_CLKEN          (1u << 1)
-#define MCXN_SCG_APLLCSR_LOCK           (1u << 24)
-#define MCXN_SCG_APLLCTRL               (MCXN_SCG_BASE + 0x504)
-#define MCXN_SCG_APLLCTRL_SELI(x)       (((x) & 0x3f) << 4)
-#define MCXN_SCG_APLLCTRL_SELP(x)       (((x) & 0x1f) << 10)
-#define MCXN_SCG_APLLCTRL_SOURCE_SOSC   (0u << 25)
-#define MCXN_SCG_APLLNDIV               (MCXN_SCG_BASE + 0x50c)
-#define MCXN_SCG_APLLMDIV               (MCXN_SCG_BASE + 0x510)
-#define MCXN_SCG_APLLPDIV               (MCXN_SCG_BASE + 0x514)
-#define MCXN_SCG_APLL_DIV_REQ           (1u << 31) /* Latches NDIV, MDIV, PDIV */
-#define MCXN_SCG_APLLLOCK_CNFG          (MCXN_SCG_BASE + 0x518)
-#define MCXN_SCG_APLLSSCG0              (MCXN_SCG_BASE + 0x524)
-#define MCXN_SCG_APLLSSCG1              (MCXN_SCG_BASE + 0x528)
-#define MCXN_SCG_LDOCSR                 (MCXN_SCG_BASE + 0x800)
-#define MCXN_SCG_LDOCSR_LDOEN           (1u << 0)
+#define MCXN_SCG_TRIM_LOCK                    (MCXN_SCG_BASE + 0x008)
+#define MCXN_SCG_TRIM_UNLOCK                  0x5a5a0001
+#define MCXN_SCG_RCCR                         (MCXN_SCG_BASE + 0x014)
+#define MCXN_SCG_RCCR_SCS(x)                  (((x) & 0xf) << 24)
+#define MCXN_SCG_SCS_APLL                     5
+#define MCXN_SCG_SOSCCSR                      (MCXN_SCG_BASE + 0x100)
+#define MCXN_SCG_SOSCCSR_SOSCEN               (1u << 0)
+#define MCXN_SCG_SOSCCSR_SOSCCM               (1u << 16) /* The clock monitor */
+#define MCXN_SCG_SOSCCSR_LK                   (1u << 23)
+#define MCXN_SCG_SOSCCSR_SOSCVLD              (1u << 24)
+#define MCXN_SCG_SOSCCSR_SOSCERR              (1u << 26)
+#define MCXN_SCG_SOSCCFG                      (MCXN_SCG_BASE + 0x108)
+#define MCXN_SCG_SOSCCFG_EREFS                (1u << 2) /* A crystal, not an external clock */
+#define MCXN_SCG_SOSCCFG_RANGE(x)             (((x) & 0x3) << 4)
+#define MCXN_SCG_APLLCSR                      (MCXN_SCG_BASE + 0x500)
+#define MCXN_SCG_APLLCSR_PWREN                (1u << 0)
+#define MCXN_SCG_APLLCSR_CLKEN                (1u << 1)
+#define MCXN_SCG_APLLCSR_LOCK                 (1u << 24)
+#define MCXN_SCG_APLLCTRL                     (MCXN_SCG_BASE + 0x504)
+#define MCXN_SCG_APLLCTRL_SELI(x)             (((x) & 0x3f) << 4)
+#define MCXN_SCG_APLLCTRL_SELP(x)             (((x) & 0x1f) << 10)
+#define MCXN_SCG_APLLCTRL_SOURCE_SOSC         (0u << 25)
+#define MCXN_SCG_APLLNDIV                     (MCXN_SCG_BASE + 0x50c)
+#define MCXN_SCG_APLLMDIV                     (MCXN_SCG_BASE + 0x510)
+#define MCXN_SCG_APLLPDIV                     (MCXN_SCG_BASE + 0x514)
+#define MCXN_SCG_APLL_DIV_REQ                 (1u << 31) /* Latches NDIV, MDIV, PDIV */
+#define MCXN_SCG_APLLLOCK_CNFG                (MCXN_SCG_BASE + 0x518)
+#define MCXN_SCG_APLLSSCG0                    (MCXN_SCG_BASE + 0x524)
+#define MCXN_SCG_APLLSSCG1                    (MCXN_SCG_BASE + 0x528)
+#define MCXN_SCG_LDOCSR                       (MCXN_SCG_BASE + 0x800)
+#define MCXN_SCG_LDOCSR_LDOEN                 (1u << 0)
+#define MCXN_SCG_LDOCSR_VOUT_OK               (1u << 31)
 
 /* SPC0: the regulators (RM 37) */
-#define MCXN_SPC_BASE                   0x50045000
-#define MCXN_SPC_SC                     (MCXN_SPC_BASE + 0x010)
-#define MCXN_SPC_SC_BUSY                (1u << 0)
-#define MCXN_SPC_SRAMCTL                (MCXN_SPC_BASE + 0x040)
-#define MCXN_SPC_SRAMCTL_VSM_1V2        0x3
-#define MCXN_SPC_SRAMCTL_REQ            (1u << 30)
-#define MCXN_SPC_SRAMCTL_ACK            (1u << 31)
-#define MCXN_SPC_ACTIVE_CFG             (MCXN_SPC_BASE + 0x100)
-#define MCXN_SPC_CORELDO_DS_MASK        (0x1u << 0)
-#define MCXN_SPC_CORELDO_DS_NORMAL      (0x1u << 0)
-#define MCXN_SPC_CORELDO_LVL_MASK       (0x3u << 2)
-#define MCXN_SPC_CORELDO_LVL_OD         (0x3u << 2) /* Overdrive, 1.2 V */
-#define MCXN_SPC_DCDC_DS_MASK           (0x3u << 8)
-#define MCXN_SPC_DCDC_DS_NORMAL         (0x2u << 8)
-#define MCXN_SPC_DCDC_LVL_MASK          (0x3u << 10)
-#define MCXN_SPC_DCDC_LVL_OD            (0x3u << 10) /* Overdrive, 1.2 V */
+#define MCXN_SPC_BASE                         0x50045000
+#define MCXN_SPC_SC                           (MCXN_SPC_BASE + 0x010)
+#define MCXN_SPC_SC_BUSY                      (1u << 0)
+#define MCXN_SPC_SRAMCTL                      (MCXN_SPC_BASE + 0x040)
+#define MCXN_SPC_SRAMCTL_VSM_1V2              0x3
+#define MCXN_SPC_SRAMCTL_REQ                  (1u << 30)
+#define MCXN_SPC_SRAMCTL_ACK                  (1u << 31)
+#define MCXN_SPC_ACTIVE_CFG                   (MCXN_SPC_BASE + 0x100)
+#define MCXN_SPC_CORELDO_DS_MASK              (0x1u << 0)
+#define MCXN_SPC_CORELDO_DS_NORMAL            (0x1u << 0)
+#define MCXN_SPC_CORELDO_LVL_MASK             (0x3u << 2)
+#define MCXN_SPC_CORELDO_LVL_OD               (0x3u << 2) /* Overdrive, 1.2 V */
+#define MCXN_SPC_DCDC_DS_MASK                 (0x3u << 8)
+#define MCXN_SPC_DCDC_DS_NORMAL               (0x2u << 8)
+#define MCXN_SPC_DCDC_LVL_MASK                (0x3u << 10)
+#define MCXN_SPC_DCDC_LVL_OD                  (0x3u << 10) /* Overdrive, 1.2 V */
 
-#define MCXN_SPC_GLITCH_DETECT_DISABLE  (1u << 12) /* In ACTIVE_CFG */
-#define MCXN_SPC_GLITCH_DETECT_SC       (MCXN_SPC_BASE + 0x144)
-#define MCXN_SPC_GLITCH_DETECT_SC_LOCK  (1u << 16)
+#define MCXN_SPC_GLITCH_DETECT_DISABLE        (1u << 12) /* In ACTIVE_CFG */
+#define MCXN_SPC_GLITCH_DETECT_SC             (MCXN_SPC_BASE + 0x144)
+#define MCXN_SPC_GLITCH_DETECT_SC_LOCK        (1u << 16)
 
 /* The glitch detectors' reset (SRM Rev. 7, 19.1, the ITRC's IN0 and IN9):
  * the ITRC's CHIP_RESET output (OUT_SEL[4][0..1]), GDET0 and GDET1 */
-#define MCXN_ITRC_BASE                  0x50026000
-#define MCXN_ITRC_OUT_SEL(o, y)         (MCXN_ITRC_BASE + 0x8 + 8 * (o) + 4 * (y))
-#define MCXN_ITRC_CHIP_RESET            4
-#define MCXN_ITRC_IN_SEL(in, x)         (((x) & 0x3u) << (2 * (in)))
-#define MCXN_ITRC_IN_GDET               0 /* GDET0 and GDET1 */
-#define MCXN_ITRC_IN_AGDET              9 /* The SPC's VDD_CORE glitch detect */
-#define MCXN_ITRC_SEL_OFF               2 /* NXP's SystemInit() */
-#define MCXN_GDET0_BASE                 0x50024000
-#define MCXN_GDET1_BASE                 0x50025000
-#define MCXN_GDET_ENABLE1               0x8
+#define MCXN_ITRC_BASE                        0x50026000
+#define MCXN_ITRC_OUT_SEL(o, y)               (MCXN_ITRC_BASE + 0x8 + 8 * (o) + 4 * (y))
+#define MCXN_ITRC_CHIP_RESET                  4
+#define MCXN_ITRC_IN_SEL(in, x)               (((x) & 0x3u) << (2 * (in)))
+#define MCXN_ITRC_IN_GDET                     0 /* GDET0 and GDET1 */
+#define MCXN_ITRC_IN_AGDET                    9 /* The SPC's VDD_CORE glitch detect */
+#define MCXN_ITRC_SEL_OFF                     2 /* NXP's SystemInit() */
+#define MCXN_GDET0_BASE                       0x50024000
+#define MCXN_GDET1_BASE                       0x50025000
+#define MCXN_GDET_ENABLE1                     0x8
 
 /* FMU0: the flash's wait states */
-#define MCXN_FMU_BASE                   0x50043000
-#define MCXN_FMU_FCTRL                  (MCXN_FMU_BASE + 0x008)
-#define MCXN_FMU_FCTRL_RWSC(x)          ((x) & 0xf)
-#define MCXN_FMU_FCTRL_RWSC_MASK        0xf
+#define MCXN_FMU_BASE                         0x50043000
+#define MCXN_FMU_FCTRL                        (MCXN_FMU_BASE + 0x008)
+#define MCXN_FMU_FCTRL_RWSC(x)                ((x) & 0xf)
+#define MCXN_FMU_FCTRL_RWSC_MASK              0xf
 
 /* CMC0: the core mode controller, the reset's cause */
-#define MCXN_CMC_BASE                   0x50048000
-#define MCXN_CMC_SRS                    (MCXN_CMC_BASE + 0x080)
-#define MCXN_CMC_SRS_POR                (1u << 1)
-#define MCXN_CMC_SRS_VD                 (1u << 2)
-#define MCXN_CMC_SRS_WARM               (1u << 4)
-#define MCXN_CMC_SRS_FATAL              (1u << 5)
-#define MCXN_CMC_SRS_PIN                (1u << 8)
-#define MCXN_CMC_SRS_DAP                (1u << 9)
-#define MCXN_CMC_SRS_WWDT0              (1u << 13)
-#define MCXN_CMC_SRS_SW                 (1u << 14)
-#define MCXN_CMC_SRS_LOCKUP             (1u << 15)
-#define MCXN_CMC_SRS_WWDT1              (1u << 25)
-#define MCXN_CMC_SRS_CDOG0              (1u << 26)
-#define MCXN_CMC_SRS_CDOG1              (1u << 27)
-#define MCXN_CMC_SRS_JTAG               (1u << 28)
-#define MCXN_CMC_SRS_SECVIO             (1u << 30)
-#define MCXN_CMC_SRS_TAMPER             (1u << 31)
+#define MCXN_CMC_BASE                         0x50048000
+#define MCXN_CMC_SRS                          (MCXN_CMC_BASE + 0x080)
+#define MCXN_CMC_SRS_POR                      (1u << 1)
+#define MCXN_CMC_SRS_VD                       (1u << 2)
+#define MCXN_CMC_SRS_WARM                     (1u << 4)
+#define MCXN_CMC_SRS_FATAL                    (1u << 5)
+#define MCXN_CMC_SRS_PIN                      (1u << 8)
+#define MCXN_CMC_SRS_DAP                      (1u << 9)
+#define MCXN_CMC_SRS_WWDT0                    (1u << 13)
+#define MCXN_CMC_SRS_SW                       (1u << 14)
+#define MCXN_CMC_SRS_LOCKUP                   (1u << 15)
+#define MCXN_CMC_SRS_WWDT1                    (1u << 25)
+#define MCXN_CMC_SRS_CDOG0                    (1u << 26)
+#define MCXN_CMC_SRS_CDOG1                    (1u << 27)
+#define MCXN_CMC_SRS_JTAG                     (1u << 28)
+#define MCXN_CMC_SRS_SECVIO                   (1u << 30)
+#define MCXN_CMC_SRS_TAMPER                   (1u << 31)
+
+/* USB1, the high-speed controller (a ChipIdea) and its PHY */
+#define MCXN_USBHS_BASE                       0x5010b000
+#define MCXN_USBPHY_BASE                      0x5010a000
+#define MCXN_USBPHY_PWD                       0x000
+#define MCXN_USBPHY_TX                        0x010
+#define MCXN_USBPHY_TX_D_CAL(x)               ((x) & 0xf)
+#define MCXN_USBPHY_TX_TXCAL45DM(x)           (((x) & 0xf) << 8)
+#define MCXN_USBPHY_TX_TXCAL45DP(x)           (((x) & 0xf) << 16)
+#define MCXN_USBPHY_TX_CAL_MASK               0x000f0f0f
+#define MCXN_USBPHY_CTRL_SET                  0x034
+#define MCXN_USBPHY_CTRL_CLR                  0x038
+#define MCXN_USBPHY_CTRL_ENUTMILEVEL2         (1u << 14)
+#define MCXN_USBPHY_CTRL_ENUTMILEVEL3         (1u << 15)
+#define MCXN_USBPHY_CTRL_CLKGATE              (1u << 30)
+#define MCXN_USBPHY_CTRL_SFTRST               (1u << 31)
+#define MCXN_USBPHY_VERSION                   0x080
+#define MCXN_USBPHY_PLL_SIC                   0x0a0
+#define MCXN_USBPHY_PLL_SIC_SET               0x0a4
+#define MCXN_USBPHY_PLL_SIC_CLR               0x0a8
+#define MCXN_USBPHY_PLL_EN_USB_CLKS           (1u << 6)
+#define MCXN_USBPHY_PLL_POWER                 (1u << 12)
+#define MCXN_USBPHY_PLL_BYPASS                (1u << 16)
+#define MCXN_USBPHY_PLL_REG_ENABLE            (1u << 21)
+#define MCXN_USBPHY_PLL_DIV_SEL(x)            (((x) & 0x7) << 22)
+#define MCXN_USBPHY_PLL_DIV_SEL_MASK          (0x7u << 22)
+#define MCXN_USBPHY_PLL_LOCK                  (1u << 31)
+#define MCXN_USBPHY_ANACTRL_SET               0x104
+#define MCXN_USBPHY_ANACTRL_LVI_EN            (1u << 1)
+#define MCXN_USBPHY_TRIM_OVERRIDE_EN          0x130
 
 /* WWDT0, from clk_1m (FRO_1M) through WDT0CLKDIV (RM Figure 147) */
-#define MCXN_WWDT0_BASE                 0x50016000
-#define MCXN_WWDT0_CLK_HZ               1000000
+#define MCXN_WWDT0_BASE                       0x50016000
+#define MCXN_WWDT0_CLK_HZ                     1000000
 
 /* CTIMER0, pb's tick */
-#define MCXN_CTIMER0_BASE               0x5000c000
-#define MCXN_CTIMER_TCR                 0x04
-#define MCXN_CTIMER_TCR_CEN             (1u << 0)
-#define MCXN_CTIMER_TCR_CRST            (1u << 1)
-#define MCXN_CTIMER_TC                  0x08
-#define MCXN_CTIMER_PR                  0x0c
+#define MCXN_CTIMER0_BASE                     0x5000c000
+#define MCXN_CTIMER_TCR                       0x04
+#define MCXN_CTIMER_TCR_CEN                   (1u << 0)
+#define MCXN_CTIMER_TCR_CRST                  (1u << 1)
+#define MCXN_CTIMER_TC                        0x08
+#define MCXN_CTIMER_PR                        0x0c
 
 /* PORTn: pin control */
-#define MCXN_PORT_BASE(n)               (0x50116000 + 0x1000 * (n))
-#define MCXN_PORT_PCR(n, pin)           (MCXN_PORT_BASE(n) + 0x80 + 4 * (pin))
-#define MCXN_PCR_PS_UP                  (1u << 0)
-#define MCXN_PCR_PE                     (1u << 1)
-#define MCXN_PCR_MUX(x)                 (((x) & 0xf) << 8)
-#define MCXN_PCR_IBE                    (1u << 12) /* Input buffer: off out of reset */
+#define MCXN_PORT_BASE(n)                     (0x50116000 + 0x1000 * (n))
+#define MCXN_PORT_PCR(n, pin)                 (MCXN_PORT_BASE(n) + 0x80 + 4 * (pin))
+#define MCXN_PCR_PS_UP                        (1u << 0)
+#define MCXN_PCR_PE                           (1u << 1)
+#define MCXN_PCR_MUX(x)                       (((x) & 0xf) << 8)
+#define MCXN_PCR_IBE                          (1u << 12) /* Input buffer: off out of reset */
 
 /* LP_FLEXCOMMn: the LPUART's registers at the base, PSELID at 0xff8 */
 #define MCXN_LP_FLEXCOMM_BASE(n) \

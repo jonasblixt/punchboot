@@ -73,8 +73,13 @@ the detectors again, at the overdrive voltage and characterised, is for later.
 - **Namespace** (`platform.md` 3.6): `a127747b-03e4-46bf-9693-eed3c29f12bd`.
 - **Boot source**: **Not yet in the code (the MCX N port):** unknown; the ROM's ISP isn't told
   apart from its flash boot.
-- **Command mode**: **Not yet in the code (the MCX N port):** USB1, the high-speed controller,
-  with its PHY.
+- **Command mode** (`MCXN_CM_USB1`): USB1, the high-speed controller, a ChipIdea at 0x5010_B000
+  with the i.MX RT's register layout, so `imx_ci_udc` as it is. Its PHY's PLL makes 480 MHz from
+  the crystal and is set up by `plat_cm_init()`, as NXP's `CLOCK_EnableUsbhsPhyPllClock()` and
+  `USB_EhciPhyInit()` do: `PLL_SIC`'s divider by the multiplier (2 for 20, from 24 MHz; the
+  i.MX's `imx_usb2_phy` writes another table, so it isn't used), the IFR's trims overridden, and
+  NXP's board values for the transmitter's calibration (`D_CAL` 4, `TXCAL45DP`/`DM` 7). Needs
+  the crystal (`MCXN_SOSC_HZ`).
 - **Info**: `MCX N`, the revision from SYSCON `DIEID` (A1 on PoEtato's N247), the core's clock
   from SCG `CSR` and SYSCON `AHBCLKDIV`.
 
@@ -111,4 +116,8 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | `SRS` after a software reset: `SW (0x4010)`     | PoEtato board 1                                       |
 | WWDT0 resets a hang; the ROM boots pb again     | PoEtato board 1: `WWDT0 (0x2010)` on the console     |
 | WWDT0 doesn't count while the core is halted    | PoEtato board 1: TV unchanged over 3 s of a halt     |
-| The unique id                                   | Not yet: against the device UUID's vectors           |
+| Command mode over USB1: enumerates, `dev show`, | PoEtato board 1: 1209:2019, `punchboot dev show` and  |
+| `part list`, `dev reset`                        | `dev reset`; back in command mode in about 1 s        |
+| The unique id and the device UUID               | PoEtato board 1: `0947c51f-e428-3888-bd64-`          |
+|                                                 | `24246a5c370b`, the UUIDv3 of the IFR's 16 bytes      |
+|                                                 | computed on the host                                  |

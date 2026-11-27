@@ -459,7 +459,8 @@ what the code doesn't settle without the hardware.
 | the last IN packets              | the host's ACK)    |                     | BUFFEMPTY       |         |
 | The serial number is read        | yes                | yes                 | yes (the MEK,   |         |
 |                                  |                    |                     | 2026-11-09)     |         |
-| Runs on the bench                | jiffy, the RT1060  | the 8MP EVK         | the MEK         |         |
+| Runs on the bench                | jiffy, the RT1060, | the 8MP EVK         | the MEK         |         |
+|                                  | an MCX N247        |                     |                 |         |
 
 The stack and the transport:
 

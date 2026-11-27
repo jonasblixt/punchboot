@@ -1,0 +1,20 @@
+# Command mode's USB port (platform.md 3.10), in the Command mode menu
+
+choice MCXN_CM_USB
+    bool "USB port"
+    depends on PLAT_MCXN && CM
+    help
+        The USB device port command mode uses. plat_cm_init() sets up its
+        clocks, its PHY and its controller when command mode starts
+        (platform.md 3.10).
+
+config MCXN_CM_USB1
+    bool "USB1, high speed"
+    depends on MCXN_SOSC_HZ != 0
+    select DRIVER_USB_DEVICE
+    select DRIVER_USB_PB_CLS
+    select DRIVER_IMX_CI_UDC
+    help
+        The high-speed controller (a ChipIdea, imx_ci_udc) and its PHY,
+        whose PLL runs from the crystal.
+endchoice
