@@ -82,7 +82,7 @@ with the algorithms it has (`alg_bits`).
   accelerated hashes while a software backend verifies the signatures, or the other way
   round. A backend's options say which of its algorithms it registers. No build in the tree
   has two backends; PoEtato's, out of the tree, has ELS for the hashes and P-256, and Mbed
-  TLS for MD5, P-384 and P-521. A software backend's verification takes the digest's
+  TLS for MD5; its keys are P-256 only. A software backend's verification takes the digest's
   algorithm whichever backend hashed it (a PoEtato board found the Mbed TLS backend refusing
   digests whose hash it didn't register itself).
 - **No fallback at run time**: an algorithm has one backend, chosen by the build. A fallback
