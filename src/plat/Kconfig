@@ -77,6 +77,7 @@ config PLAT_MCXN
     depends on ARCH_ARMV8M
     select HAVE_IMX_LPUART
     select HAVE_NXP_WWDT
+    select HAVE_IMX_CI_UDC
 
 config PLAT_HOST
     bool "Host (native Linux process, for testing)"
