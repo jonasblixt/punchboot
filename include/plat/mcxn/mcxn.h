@@ -15,10 +15,14 @@
 #define INCLUDE_PLAT_MCXN_MCXN_H
 
 /* System memory map (RM Table 16), Secure aliases */
-#define MCXN_FLASH_BASE                       0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_FLASH_BASE 0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_FLASH_SIZE 0x200000
+#define MCXN_FLASH_NS_BASE                     \
+    0x00000000 /* The same flash, the alias an \
+                  application is linked for */
 #define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
-#define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMH, 416 KiB */
-#define MCXN_SRAM_END                         0x30068000
+#define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMG, 384 KiB */
+#define MCXN_SRAM_END                         0x30060000 /* RAMH: RAMB's and RAMX's ECC */
 
 /* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
 #define MCXN_UUID                             MCXN_IFR1_BANK0_BASE
@@ -31,12 +35,19 @@
 #define MCXN_SYSCON_CTIMERCLKSEL(n)           (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
 #define MCXN_SYSCON_FCCLKSEL(n)               (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
 #define MCXN_SYSCON_AHBCLKDIV                 (MCXN_SYSCON_BASE + 0x380)
+#define MCXN_SYSCON_NVM_CTRL                  (MCXN_SYSCON_BASE + 0x400)
+#define MCXN_NVM_CTRL_CLR_FLASH_CACHE         (1u << 5)
+#define MCXN_SYSCON_FLEXSPICLKSEL             (MCXN_SYSCON_BASE + 0x4a8)
+#define MCXN_SYSCON_FLEXSPICLKDIV             (MCXN_SYSCON_BASE + 0x4ac)
+#define MCXN_SYSCON_LPCAC_CTRL                (MCXN_SYSCON_BASE + 0x824)
+#define MCXN_LPCAC_CTRL_CLR_LPCAC             (1u << 1)
 #define MCXN_SYSCON_WDT0CLKDIV                (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
 #define MCXN_SYSCON_CTIMERCLKDIV(n)           (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
 #define MCXN_SYSCON_FLEXCOMMCLKDIV(n)         (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
 #define MCXN_SYSCON_CLOCK_CTRL                (MCXN_SYSCON_BASE + 0xa18)
 #define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA       (1u << 6) /* clk_1m to the clock generation */
 #define MCXN_CLOCK_CTRL_CLKIN_ENA             (1u << 5)
+#define MCXN_CLOCK_CTRL_FRO12MHZ_ENA          (1u << 3) /* FRO_12M to the flash, the LPTMRs */
 #define MCXN_CLOCK_CTRL_CLKIN_ENA_FM_USBH_LPT (1u << 1)
 #define MCXN_SYSCON_CTIMERGLOBALSTARTEN       (MCXN_SYSCON_BASE + 0xe40)
 #define MCXN_SYSCON_DEVICE_ID0                (MCXN_SYSCON_BASE + 0xff8)
@@ -53,6 +64,8 @@
  * other */
 #define MCXN_GATE_PORT0                       0, 13
 #define MCXN_GATE_PORT1                       0, 14
+#define MCXN_GATE_PORT3                       0, 16
+#define MCXN_GATE_FLEXSPI                     0, 11
 #define MCXN_GATE_LP_FLEXCOMM(n)              1, (11 + (n))
 #define MCXN_GATE_CTIMER0                     1, 26
 #define MCXN_GATE_USB_HS                      2, 16
@@ -63,6 +76,11 @@
 /* Clock selects */
 #define MCXN_CTIMERCLKSEL_FRO12M              4
 #define MCXN_FCCLKSEL_FRO12M                  2
+#define MCXN_FLEXSPICLKSEL_NONE               0
+#define MCXN_FLEXSPICLKSEL_PLL0               1
+
+/* FlexSPI0: the registers; its IP commands need no AHB window */
+#define MCXN_FLEXSPI0_BASE                    0x500c8000
 
 /* SCG0: the system clock generator */
 #define MCXN_SCG_BASE                         0x50044000
@@ -215,6 +233,8 @@
 #define MCXN_PORT_PCR(n, pin)                 (MCXN_PORT_BASE(n) + 0x80 + 4 * (pin))
 #define MCXN_PCR_PS_UP                        (1u << 0)
 #define MCXN_PCR_PE                           (1u << 1)
+#define MCXN_PCR_SRE                          (1u << 3) /* Slow slew rate; 0: fast */
+#define MCXN_PCR_DSE                          (1u << 6) /* High drive; 0: low */
 #define MCXN_PCR_MUX(x)                       (((x) & 0xf) << 8)
 #define MCXN_PCR_IBE                          (1u << 12) /* Input buffer: off out of reset */
 
@@ -246,6 +266,17 @@ void mcxn_clock_gate_open(unsigned int reg, unsigned int bit);
  * @return PB_OK, or -PB_ERR_TIMEOUT when the divider doesn't settle
  */
 int mcxn_clock_set_div(uintptr_t reg, unsigned int div);
+
+/**
+ * Registers the internal flash, MCXN_FLASH_SIZE from MCXN_FLASH_BASE, as a
+ * block device of 8 KiB sectors (drivers/memc/nxp_msf1.h), with the board's
+ * UUID for it. FRO_12M to the flash is turned on first: its program and
+ * erase run on it (SYSCON CLOCK_CTRL, RM 17.4.1.108). The caches in front of it, the FMC's and the
+ * LPCAC, are cleared after each erase and program.
+ *
+ * @return nxp_msf1_init()'s result
+ */
+int mcxn_flash_init(const unsigned char *uuid);
 #endif
 
 #endif

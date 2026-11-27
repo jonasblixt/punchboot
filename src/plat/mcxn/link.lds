@@ -10,9 +10,11 @@
  * addresses here are the SoC's, at their Secure aliases. No DRAM.
  */
 
-/* The SRAM, RAMA to RAMH (RM Table 16) */
+/* The SRAM, RAMA to RAMG (RM Table 16). RAMH, 0x30060000 to 0x30067fff,
+ * holds the ECC of RAMB and RAMX out of reset and isn't RAM then: an access
+ * is a bus fault (Table 16, note 3) */
 MCXN_SRAM_BASE = 0x30000000;
-MCXN_SRAM_END = 0x30068000;
+MCXN_SRAM_END = 0x30060000;
 
 /* The ROM's load window: what of the SRAM the ROM's ISP and IAP code don't
  * keep for themselves (RM 14.2.4.2: 0x30008000 to 0x30017fff and 0x30060000
