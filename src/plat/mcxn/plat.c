@@ -23,6 +23,7 @@
 #include <pb/plat.h>
 #include <pb/rot.h>
 #include <pb/slc.h>
+#include <plat/mcxn/ifr.h>
 #include <plat/mcxn/mcxn.h>
 #include <plat/mcxn/rom_log.h>
 #include <stdio.h>
@@ -64,10 +65,10 @@ int mcxn_clock_set_div(uintptr_t reg, unsigned int div)
     return mmio_poll_32(reg, MCXN_CLKDIV_UNSTAB, 0, MMIO_POLL_HANDSHAKE);
 }
 
-#ifdef CONFIG_DRIVERS_NXP_MSF1
 /* The FMC's cache and the core's LPCAC, which caches the flash on the code
- * bus: each clear bit is set, then cleared (RM 4.3, 4.6.1.2) */
-static void flash_caches_clear(void)
+ * bus: each clear bit is set, then cleared (RM 4.3, 4.6.1.2). After the
+ * internal flash driver's commands and the ROM's flash functions */
+void mcxn_flash_caches_clear(void)
 {
     mmio_setbits_32(MCXN_SYSCON_NVM_CTRL, MCXN_NVM_CTRL_CLR_FLASH_CACHE);
     mmio_clrbits_32(MCXN_SYSCON_NVM_CTRL, MCXN_NVM_CTRL_CLR_FLASH_CACHE);
@@ -75,6 +76,7 @@ static void flash_caches_clear(void)
     mmio_clrbits_32(MCXN_SYSCON_LPCAC_CTRL, MCXN_LPCAC_CTRL_CLR_LPCAC);
 }
 
+#ifdef CONFIG_DRIVERS_NXP_MSF1
 int mcxn_flash_init(const unsigned char *uuid)
 {
     static struct nxp_msf1_config flash = {
@@ -82,7 +84,7 @@ int mcxn_flash_init(const unsigned char *uuid)
         .fmu_base = MCXN_FMU_BASE,
         .map_base = MCXN_FLASH_BASE,
         .size = MCXN_FLASH_SIZE,
-        .caches_clear = flash_caches_clear,
+        .caches_clear = mcxn_flash_caches_clear,
     };
 
     /* The flash's program and erase timing (NXP's mflash driver does the
@@ -547,10 +549,10 @@ int plat_lockdown(void)
 
 /*
  * Key revocation isn't the port's yet (platform.md 4.1): the ROM's RoT keys
- * and their revocation bits are in CMPA and CFPA (SRM 9.4), which pb doesn't
- * read. Every key of the board's is active and none can be revoked, as on a
- * SoC whose revocation pb doesn't support: revoke_key refuses. No life
- * cycle: command mode is open (system.md 4).
+ * and their revocation bits are in the CFPA (SRM 9.4.2), which pb doesn't
+ * revoke in yet. Every key of the board's is active and none can be revoked,
+ * as on a SoC whose revocation pb doesn't support: revoke_key refuses
+ * (plat-mcxn.md 4.2).
  */
 static int read_key_status(const struct rot_key *key)
 {
@@ -570,8 +572,30 @@ const struct rot_config plat_rot = {
     .revoke_slots = 0,
 };
 
+/*
+ * The life cycle and the configuration on the CMPA and the CFPA
+ * (plat-mcxn.md 4.1, ifr.c). No lock and no EOL yet: they move LC_STATE in
+ * the OTP, with a product's provisioning procedure (-PB_ERR_NOT_SUPPORTED)
+ */
+static slc_t mcxn_slc_read_status(void)
+{
+    return mcxn_ifr_slc_read_status(&mcxn_ifr_rom_io);
+}
+
+static int mcxn_slc_fuse_read(uint32_t index, uint32_t *value)
+{
+    return mcxn_ifr_fuse_read(&mcxn_ifr_rom_io, index, value);
+}
+
+static int mcxn_slc_fuse_write(uint32_t index, uint32_t value)
+{
+    return mcxn_ifr_fuse_write(&mcxn_ifr_rom_io, index, value);
+}
+
 const struct slc_ops plat_slc = {
-    .read_status = NULL,
+    .read_status = mcxn_slc_read_status,
+    .fuse_read = mcxn_slc_fuse_read,
+    .fuse_write = mcxn_slc_fuse_write,
 };
 
 /* The core's clock: SCG's system clock source, FIRC (48 or 144 MHz) or SIRC
