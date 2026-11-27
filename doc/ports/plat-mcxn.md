@@ -82,6 +82,23 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   the crystal (`MCXN_SOSC_HZ`).
 - **Info**: `MCX N`, the revision from SYSCON `DIEID` (A1 on PoEtato's N247), the core's clock
   from SCG `CSR` and SYSCON `AHBCLKDIV`.
+- **The log `rom`** (`src/plat/mcxn/rom_log.c`, `punchboot log rom`): what the ROM and the SoC
+  record about this boot and the resets before it, read once in `plat_early_init()`, first, and
+  cleared nowhere, so that the next stage reads the same. Decoded to text at the first read:
+  - The ROM's boot log, SYSCON `ELS_AS_BOOT_LOG0` to `3` (SRM 11.4.1.131 to 134): the image it
+    booted, the ISP bit and the last low-power mode, what it did (glitch detectors, debug
+    authentication, DICE, PRINCE, the verification), the FIPS self-tests that failed, the RoT key
+    index, its copy of CMC `SRS` and VBAT's events, the CFPA's persistent counters of ITRC events
+    and authentication failures.
+  - CMC `SRS`, this reset, and `SSRS`, every reset since the last cold reset; `MR0`, ISPMODE_n at
+    the reset.
+  - ITRC `STATUS` and `STATUS1`: which inputs fired (glitch, tamper, voltage, a secure bus
+    access, flash ECC, ELS and PKC errors, the watchdogs) and what the ITRC did (an IRQ, an ELS
+    reset, zeroizing, a chip reset). They keep their bits over every reset but POR (SRM 20.6.1.2).
+  - SPC `VD_STAT`: the low and high voltage detectors' flags.
+
+  On PoEtato board 1, after a software reset, `MR0` and the boot log's ISP bit read 0 after a
+  boot from the flash. The RM has `MR0` as the pin's logic level; why it reads low isn't known.
 - **Internal flash** (`DRIVERS_NXP_MSF1`): `mcxn_flash_init()` registers the 2 MiB as one block
   device of 4 KiB blocks, half a sector, with the board's UUID (`drivers/memc/nxp_msf1.h`), so
   that a bpak header in a partition's last 4 KiB starts on a block. An erase is whole sectors:
@@ -161,6 +178,8 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | The unique id and the device UUID               | PoEtato board 1: `0947c51f-e428-3888-bd64-`          |
 |                                                 | `24246a5c370b`, the UUIDv3 of the IFR's 16 bytes      |
 |                                                 | computed on the host                                  |
+| The log `rom`: the boot log, the resets, ITRC  | PoEtato board 1: `punchboot log rom` after `pbstate`  |
+| and the voltage detectors decoded               | `cm`; `test_mcxn_rom_log` on the host                 |
 | The internal flash: erase, write, verify; an    | PoEtato board 1, 2026-11-27, `punchboot part` on its  |
 | odd length; a write without an erase refused    | spare partition (896 KiB): erase 0.3 s, write 4.9 s   |
 | (`-PB_ERR_IO`), the content unchanged           |                                                       |

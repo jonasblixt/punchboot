@@ -17,6 +17,7 @@ PB_BUFFERS_SIZE ?= 0x18000
 ldflags-y += -Tsrc/plat/mcxn/link.lds
 
 src-y += src/plat/mcxn/plat.c
+src-y += src/plat/mcxn/rom_log.c
 
 # The image stage (platform.md 6.2, plat-mcxn.md). The ROM starts the image at
 # the internal flash's offset 0 in place; pb runs from RAM. pb_mcxn.bin is

@@ -24,6 +24,7 @@
 #include <pb/rot.h>
 #include <pb/slc.h>
 #include <plat/mcxn/mcxn.h>
+#include <plat/mcxn/rom_log.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -34,8 +35,7 @@ const char *platform_ns_uuid = "\xa1\x27\x74\x7b\x03\xe4\x46\xbf\x96\x93\xee\xd3
 static uint32_t srs;
 
 /* What plat_early_init() and plat_init() recorded (platform.md 3.8). No
- * DRAM: no DRAM filter. The ROM's logs (SYSCON ELS_AS_BOOT_LOG*) aren't
- * read yet */
+ * DRAM: no DRAM filter. The ROM's log is the log 'rom' (rom_log.c) */
 static struct plat_status status = {
     .tz_dram_filter = PLAT_TZ_DRAM_NONE,
 };
@@ -174,10 +174,30 @@ static void glitch_detectors_off(void)
     mmio_write_32(MCXN_GDET1_BASE + MCXN_GDET_ENABLE1, 0);
 }
 
+/* The ROM's boot log and the SoC's records of the resets and its events,
+ * the log 'rom', before pb changes anything they record. Read, not cleared */
+static void rom_log_init(void)
+{
+    struct mcxn_rom_state state;
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(state.boot_log); i++)
+        state.boot_log[i] = mmio_read_32(MCXN_SYSCON_ELS_AS_BOOT_LOG(i));
+
+    state.srs = mmio_read_32(MCXN_CMC_SRS);
+    state.ssrs = mmio_read_32(MCXN_CMC_SSRS);
+    state.mr0 = mmio_read_32(MCXN_CMC_MR0);
+    state.itrc_status = mmio_read_32(MCXN_ITRC_STATUS);
+    state.itrc_status1 = mmio_read_32(MCXN_ITRC_STATUS1);
+    state.vd_stat = mmio_read_32(MCXN_SPC_VD_STAT);
+
+    status.rom_log = (mcxn_rom_log_init(&state) == PB_OK);
+}
+
 int plat_early_init(void)
 {
     int rc;
 
+    rom_log_init();
     glitch_detectors_off();
 
     /* The reset reason. SRS is read only; SSRS, the sticky copy, isn't
