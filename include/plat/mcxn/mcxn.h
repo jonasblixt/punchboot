@@ -18,12 +18,30 @@
 #define MCXN_FLASH_BASE                       0x10000000 /* 2 MiB, two 1 MiB banks */
 #define MCXN_FLASH_SIZE                       0x200000
 #define MCXN_FLASH_NS_BASE                    0x00000000 /* The same flash, Non-secure */
+#define MCXN_IFR0_BANK0_BASE                  0x11000000 /* Flash bank 0 IFR 0, 32 KiB */
 #define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
+#define MCXN_ROM_API_TREE                     0x1303fc00 /* The ROM's API table (SRM 6.2.1) */
 #define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMG, 384 KiB */
 #define MCXN_SRAM_END                         0x30060000 /* RAMH: RAMB's and RAMX's ECC */
 
 /* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
 #define MCXN_UUID                             MCXN_IFR1_BANK0_BASE
+
+/* The protected flash region in bank 0's IFR 0 (RM 8.5, SRM 9.4): the CFPA's
+ * ping and pong pages and the CMPA, 512 bytes each */
+#define MCXN_CFPA_PING                        (MCXN_IFR0_BANK0_BASE + 0x0000)
+#define MCXN_CFPA_PONG                        (MCXN_IFR0_BANK0_BASE + 0x2000)
+#define MCXN_CMPA                             (MCXN_IFR0_BANK0_BASE + 0x4000)
+
+/*
+ * The fuse index of plat_slc (platform.md 4.2, plat-mcxn.md 4.1): a word of
+ * the CMPA or of the CFPA's newer page. pb writes no OTP word. The RKTH is
+ * the CMPA's words 0x18 to 0x1f (0x0100_4060, SHA-256), its bytes in the
+ * hash's order: a word is the hash's bytes 4n to 4n + 3, little-endian.
+ */
+#define MCXN_FUSE_CMPA(w)                     (0x10000u | (w))
+#define MCXN_FUSE_CFPA(w)                     (0x20000u | (w))
+#define MCXN_FUSE_SRK(n)                      MCXN_FUSE_CMPA(0x18u + (n))
 
 /* SYSCON0 */
 #define MCXN_SYSCON_BASE                      0x50000000
@@ -51,6 +69,8 @@
 #define MCXN_SYSCON_DEVICE_ID0                (MCXN_SYSCON_BASE + 0xff8)
 #define MCXN_SYSCON_DIEID                     (MCXN_SYSCON_BASE + 0xffc)
 #define MCXN_SYSCON_ELS_AS_BOOT_LOG(n)        (MCXN_SYSCON_BASE + 0x9e8 + 4 * (n)) /* The ROM's */
+#define MCXN_SYSCON_ELS_OTP_LC_STATE          (MCXN_SYSCON_BASE + 0x980) /* SRM 11.4.1.117 */
+#define MCXN_SYSCON_ELS_OTP_LC_STATE_DP       (MCXN_SYSCON_BASE + 0x984)
 
 /* A clock divider (SYSCON *CLKDIV): DIV + 1, held in reset or halted */
 #define MCXN_CLKDIV_DIV(x)                    ((x) & 0xff)
@@ -294,6 +314,9 @@ int mcxn_clock_set_div(uintptr_t reg, unsigned int div);
  * @return nxp_msf1_init()'s result
  */
 int mcxn_flash_init(const unsigned char *uuid);
+
+/** Clears the FMC's cache and the LPCAC, after a write to the flash */
+void mcxn_flash_caches_clear(void);
 #endif
 
 #endif

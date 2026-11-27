@@ -97,6 +97,13 @@ pb_unit_test(test_imx_rom_log SOURCES
 target_compile_options(test_imx_rom_log PRIVATE -fno-pie)
 target_link_options(test_imx_rom_log PRIVATE -no-pie)
 
+# The MCX N's life cycle and configuration on a model of the ROM, through
+# the core's slc.c (plat-mcxn.md 4.1)
+pb_unit_test(test_mcxn_ifr SOURCES
+    ${PROJECT_SOURCE_DIR}/src/plat/mcxn/ifr.c
+    ${PROJECT_SOURCE_DIR}/src/slc.c
+)
+
 pb_unit_test(test_mcxn_rom_log SOURCES
     ${PROJECT_SOURCE_DIR}/src/plat/mcxn/rom_log.c
     ${PROJECT_SOURCE_DIR}/src/log_source.c
