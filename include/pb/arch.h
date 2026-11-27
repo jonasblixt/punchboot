@@ -8,18 +8,22 @@
  * (boot/handover.h). What it starts, the next stage or TF-A's BL31, starts
  * with:
  *
- *  - the MMU (on ARMv7-M the MPU) and the D-cache off, and everything pb
- *    wrote in memory, not in the cache; on ARMv7-M CACR.FORCEWT clear, its
- *    reset value (pb sets it while it runs; F-210)
+ *  - the MMU (on ARMv7-M and ARMv8-M the MPU) and the D-cache off, and
+ *    everything pb wrote in memory, not in the cache; on ARMv7-M CACR.FORCEWT
+ *    clear, its reset value (pb sets it while it runs; F-210). The ARMv8-M
+ *    cores pb runs on have no L1 cache
  *  - the I-cache invalidated (it may be on)
  *  - interrupts masked: IRQ and FIQ on ARMv7-A, D, A, I and F on ARMv8-A,
- *    PRIMASK on ARMv7-M
+ *    PRIMASK on ARMv7-M and ARMv8-M
  *  - the exception level pb runs at (EL3 on the i.MX8M and i.MX8X), and
  *    p0..p3 in the first four argument registers (r0-r3, x0-x3)
+ *  - on ARMv8-M: the Secure state, MSPLIM and PSPLIM 0 (pb sets MSPLIM
+ *    while it runs), the SAU as pb found it
  *
  * What 'addr' is depends on the architecture: the entry point on ARMv7-A
- * and ARMv8-A, the vector table on ARMv7-M (VTOR is set to it, MSP and PSP
- * to its initial stack pointer, then its reset handler runs).
+ * and ARMv8-A, the vector table on ARMv7-M and ARMv8-M (VTOR is set to it,
+ * on ARMv8-M the Secure one, MSP and PSP to its initial stack pointer, then
+ * its reset handler runs).
  */
 
 #ifndef INCLUDE_PB_ARCH_H_
