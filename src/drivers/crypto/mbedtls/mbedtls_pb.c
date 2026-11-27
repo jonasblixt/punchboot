@@ -202,22 +202,20 @@ static int mbed_ecda_verify(const uint8_t *der_signature,
     mbedtls_md_type_t md_type;
 
     *verified = false;
+
+    /* The digest's algorithm, whichever backend made the digest: a build
+     * may hash with an engine and verify here (crypto.md 2). The library
+     * has the three, whatever this backend registers as hashes */
     switch (md_alg) {
-#if defined(CONFIG_MBEDTLS_MD_SHA512)
     case HASH_SHA512:
         md_type = MBEDTLS_MD_SHA512;
         break;
-#endif
-#if defined(CONFIG_MBEDTLS_MD_SHA384)
     case HASH_SHA384:
         md_type = MBEDTLS_MD_SHA384;
         break;
-#endif
-#if defined(CONFIG_MBEDTLS_MD_SHA256)
     case HASH_SHA256:
         md_type = MBEDTLS_MD_SHA256;
         break;
-#endif
     default:
         return -PB_ERR_PARAM;
     }
@@ -289,7 +287,17 @@ int mbedtls_pb_init(void)
 #ifdef CONFIG_MBEDTLS_ECDSA
     static const struct dsa_ops mbed_dsa_ops = {
         .name = "mbedtls-dsa",
-        .alg_bits = DSA_EC_SECP256r1 | DSA_EC_SECP384r1 | DSA_EC_SECP521r1,
+        .alg_bits =
+#if defined(CONFIG_MBEDTLS_ECDSA_P256)
+            DSA_EC_SECP256r1 |
+#endif
+#if defined(CONFIG_MBEDTLS_ECDSA_P384)
+            DSA_EC_SECP384r1 |
+#endif
+#if defined(CONFIG_MBEDTLS_ECDSA_P521)
+            DSA_EC_SECP521r1 |
+#endif
+            0,
         .verify = mbed_ecda_verify,
     };
 

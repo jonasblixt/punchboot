@@ -77,6 +77,10 @@
 #define MCXN_FLEXSPICLKSEL_NONE               0
 #define MCXN_FLEXSPICLKSEL_PLL0               1
 
+/* ELS (S50): its registers, its clock gate (SYSCON AHBCLKCTRL2 bit 18) */
+#define MCXN_ELS_BASE                         0x50054000
+#define MCXN_GATE_ELS                         2, 18
+
 /* FlexSPI0: the registers; its IP commands need no AHB window */
 #define MCXN_FLEXSPI0_BASE                    0x500c8000
 

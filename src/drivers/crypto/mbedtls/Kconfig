@@ -25,6 +25,24 @@ config MBEDTLS_ECDSA
     default y
     depends on DRIVERS_CRYPTO_MBEDTLS
 
+config MBEDTLS_ECDSA_P256
+    bool "P-256"
+    default y
+    depends on MBEDTLS_ECDSA
+    help
+        Off where an engine verifies P-256 (crypto.md 2: one backend an
+        algorithm).
+
+config MBEDTLS_ECDSA_P384
+    bool "P-384"
+    default y
+    depends on MBEDTLS_ECDSA
+
+config MBEDTLS_ECDSA_P521
+    bool "P-521"
+    default y
+    depends on MBEDTLS_ECDSA
+
 config MBEDTLS_STRERROR
     bool "Error strings"
     depends on DRIVERS_CRYPTO_MBEDTLS
