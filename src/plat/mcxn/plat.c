@@ -112,9 +112,39 @@ static int wdog_init(void)
 }
 #endif
 
+/*
+ * The ROM arms the analog glitch detector (the SPC's) and the digital ones
+ * (GDET0, GDET1) to reset the chip. NXP recommends turning them off early
+ * (SRM Rev. 7, 19.1): they trip on a change of the core voltage, which
+ * plat_init() makes, and a GDET must be set up again for a new voltage.
+ * As NXP's SystemInit(): out of the ITRC's chip reset, the SPC's disabled
+ * and locked, the GDETs disabled. Physical attacks are outside pb's threat
+ * model (security.md 5); using them again is the port's (plat-mcxn.md).
+ */
+static void glitch_detectors_off(void)
+{
+    const uint32_t sel = MCXN_ITRC_IN_SEL(MCXN_ITRC_IN_AGDET, 3) |
+                         MCXN_ITRC_IN_SEL(MCXN_ITRC_IN_GDET, 3);
+    const uint32_t off = MCXN_ITRC_IN_SEL(MCXN_ITRC_IN_AGDET, MCXN_ITRC_SEL_OFF) |
+                         MCXN_ITRC_IN_SEL(MCXN_ITRC_IN_GDET, MCXN_ITRC_SEL_OFF);
+
+    mmio_clrsetbits_32(MCXN_ITRC_OUT_SEL(MCXN_ITRC_CHIP_RESET, 0), sel, off);
+    mmio_clrsetbits_32(MCXN_ITRC_OUT_SEL(MCXN_ITRC_CHIP_RESET, 1), sel, off);
+
+    mmio_setbits_32(MCXN_SPC_ACTIVE_CFG, MCXN_SPC_GLITCH_DETECT_DISABLE);
+    mmio_clrbits_32(MCXN_SPC_GLITCH_DETECT_SC, MCXN_SPC_GLITCH_DETECT_SC_LOCK);
+    mmio_write_32(MCXN_SPC_GLITCH_DETECT_SC, 0x3c);
+    mmio_setbits_32(MCXN_SPC_GLITCH_DETECT_SC, MCXN_SPC_GLITCH_DETECT_SC_LOCK);
+
+    mmio_write_32(MCXN_GDET0_BASE + MCXN_GDET_ENABLE1, 0);
+    mmio_write_32(MCXN_GDET1_BASE + MCXN_GDET_ENABLE1, 0);
+}
+
 int plat_early_init(void)
 {
     int rc;
+
+    glitch_detectors_off();
 
     /* The reset reason. SRS is read only; SSRS, the sticky copy, isn't
      * cleared */
@@ -133,13 +163,128 @@ int plat_early_init(void)
     return PB_OK;
 }
 
+#if CONFIG_MCXN_SOSC_HZ != 0
+/* PLL0 (APLL) from the crystal: SOSC / N to 6 MHz, * 50, / 2 = 150 MHz, the
+ * core's most (data sheet). SELI and SELP are NXP's for these dividers
+ * (MCUXpresso SDK) */
+#define PLL0_REF_HZ 6000000u
+#define PLL0_NDIV   (CONFIG_MCXN_SOSC_HZ / PLL0_REF_HZ)
+#define PLL0_MDIV   50u
+#define PLL0_PDIV   1u /* / (2 * PDIV) */
+_Static_assert(CONFIG_MCXN_SOSC_HZ % PLL0_REF_HZ == 0 && CONFIG_MCXN_SOSC_HZ >= 16000000 &&
+                   CONFIG_MCXN_SOSC_HZ < 66000000,
+               "CONFIG_MCXN_SOSC_HZ: 16 to 66 MHz, a multiple of 6 MHz");
+
+static int spc_wait(void)
+{
+    return mmio_poll_32(MCXN_SPC_SC, MCXN_SPC_SC_BUSY, 0, MMIO_POLL_PLL_LOCK);
+}
+
 /*
- * The clocks stay as the ROM left them: the core on FIRC. Command mode's
- * USB, the flash and a faster core come with the port's next steps
- * (plat-mcxn.md).
+ * The core at 150 MHz from the crystal, in the order RM 37.3.2 gives for a
+ * higher frequency: the voltage up first (DCDC and the core LDO to
+ * overdrive, 1.2 V), the flash's wait states, the SRAM's voltage, then the
+ * clock. The core waits on FRO_12M while the crystal and PLL0 start. The
+ * peripherals pb uses run from FRO_12M and clk_1m: their rates don't change.
+ */
+static int clocks_init(void)
+{
+    uint32_t sosc_range;
+    int rc;
+
+    mmio_clrsetbits_32(MCXN_SPC_ACTIVE_CFG,
+                       MCXN_SPC_DCDC_DS_MASK | MCXN_SPC_DCDC_LVL_MASK,
+                       MCXN_SPC_DCDC_DS_NORMAL | MCXN_SPC_DCDC_LVL_OD);
+    rc = spc_wait();
+    if (rc != PB_OK)
+        return rc;
+    mmio_clrsetbits_32(MCXN_SPC_ACTIVE_CFG,
+                       MCXN_SPC_CORELDO_DS_MASK | MCXN_SPC_CORELDO_LVL_MASK,
+                       MCXN_SPC_CORELDO_DS_NORMAL | MCXN_SPC_CORELDO_LVL_OD);
+    rc = spc_wait();
+    if (rc != PB_OK)
+        return rc;
+
+    /* 150 MHz at 1.2 V: 3 wait states (NXP's board code for the MCX N94x) */
+    mmio_clrsetbits_32(MCXN_FMU_FCTRL, MCXN_FMU_FCTRL_RWSC_MASK, MCXN_FMU_FCTRL_RWSC(3));
+
+    mmio_write_32(MCXN_SPC_SRAMCTL, MCXN_SPC_SRAMCTL_VSM_1V2);
+    mmio_write_32(MCXN_SPC_SRAMCTL, MCXN_SPC_SRAMCTL_VSM_1V2 | MCXN_SPC_SRAMCTL_REQ);
+    rc = mmio_poll_32(
+        MCXN_SPC_SRAMCTL, MCXN_SPC_SRAMCTL_ACK, MCXN_SPC_SRAMCTL_ACK, MMIO_POLL_HANDSHAKE);
+    mmio_write_32(MCXN_SPC_SRAMCTL, MCXN_SPC_SRAMCTL_VSM_1V2);
+    if (rc != PB_OK)
+        return rc;
+
+    /* The core on FRO_12M while its sources change */
+    mmio_clrsetbits_32(MCXN_SCG_RCCR, MCXN_SCG_RCCR_SCS(0xf), MCXN_SCG_RCCR_SCS(MCXN_SCG_SCS_SIRC));
+    rc = mmio_poll_32(MCXN_SCG_CSR,
+                      MCXN_SCG_RCCR_SCS(0xf),
+                      MCXN_SCG_RCCR_SCS(MCXN_SCG_SCS_SIRC),
+                      MMIO_POLL_HANDSHAKE);
+    if (rc != PB_OK)
+        return rc;
+
+    /* The crystal (SCG SOSC), with its clock monitor */
+    sosc_range = CONFIG_MCXN_SOSC_HZ < 20000000   ? 0
+                 : CONFIG_MCXN_SOSC_HZ < 30000000 ? 1
+                 : CONFIG_MCXN_SOSC_HZ < 50000000 ? 2
+                                                  : 3;
+    mmio_write_32(MCXN_SCG_SOSCCSR, MCXN_SCG_SOSCCSR_SOSCERR);
+    mmio_setbits_32(MCXN_SCG_LDOCSR, MCXN_SCG_LDOCSR_LDOEN);
+    mmio_write_32(MCXN_SCG_SOSCCFG, MCXN_SCG_SOSCCFG_EREFS | MCXN_SCG_SOSCCFG_RANGE(sosc_range));
+    mmio_clrbits_32(MCXN_SCG_SOSCCSR, MCXN_SCG_SOSCCSR_LK);
+    mmio_setbits_32(MCXN_SCG_SOSCCSR, MCXN_SCG_SOSCCSR_SOSCCM | MCXN_SCG_SOSCCSR_SOSCEN);
+    rc = mmio_poll_32(
+        MCXN_SCG_SOSCCSR, MCXN_SCG_SOSCCSR_SOSCVLD, MCXN_SCG_SOSCCSR_SOSCVLD, MMIO_POLL_PLL_LOCK);
+    if (rc != PB_OK)
+        return rc;
+
+    /* PLL0, powered off while it is set up */
+    mmio_clrbits_32(MCXN_SCG_APLLCSR, MCXN_SCG_APLLCSR_PWREN | MCXN_SCG_APLLCSR_CLKEN);
+    mmio_write_32(MCXN_SCG_APLLCTRL,
+                  MCXN_SCG_APLLCTRL_SOURCE_SOSC | MCXN_SCG_APLLCTRL_SELI(27) |
+                      MCXN_SCG_APLLCTRL_SELP(13));
+    mmio_write_32(MCXN_SCG_APLLNDIV, PLL0_NDIV);
+    mmio_write_32(MCXN_SCG_APLLNDIV, PLL0_NDIV | MCXN_SCG_APLL_DIV_REQ);
+    mmio_write_32(MCXN_SCG_APLLPDIV, PLL0_PDIV);
+    mmio_write_32(MCXN_SCG_APLLPDIV, PLL0_PDIV | MCXN_SCG_APLL_DIV_REQ);
+    mmio_write_32(MCXN_SCG_APLLMDIV, PLL0_MDIV);
+    mmio_write_32(MCXN_SCG_APLLMDIV, PLL0_MDIV | MCXN_SCG_APLL_DIV_REQ);
+    mmio_write_32(MCXN_SCG_APLLSSCG0, 0);
+    mmio_write_32(MCXN_SCG_APLLSSCG1, 0);
+    /* Its lock time: 500 us of the reference plus 300 of its cycles */
+    mmio_write_32(MCXN_SCG_TRIM_LOCK, MCXN_SCG_TRIM_UNLOCK);
+    mmio_write_32(MCXN_SCG_APLLLOCK_CNFG, PLL0_REF_HZ / 2000 + 300);
+    mmio_setbits_32(MCXN_SCG_APLLCSR, MCXN_SCG_APLLCSR_PWREN | MCXN_SCG_APLLCSR_CLKEN);
+    rc = mmio_poll_32(
+        MCXN_SCG_APLLCSR, MCXN_SCG_APLLCSR_LOCK, MCXN_SCG_APLLCSR_LOCK, MMIO_POLL_PLL_LOCK);
+    if (rc != PB_OK)
+        return rc;
+
+    /* The core on PLL0, AHBCLKDIV / 1 */
+    mmio_write_32(MCXN_SYSCON_AHBCLKDIV, MCXN_CLKDIV_DIV(0));
+    mmio_clrsetbits_32(MCXN_SCG_RCCR, MCXN_SCG_RCCR_SCS(0xf), MCXN_SCG_RCCR_SCS(MCXN_SCG_SCS_APLL));
+    return mmio_poll_32(MCXN_SCG_CSR,
+                        MCXN_SCG_RCCR_SCS(0xf),
+                        MCXN_SCG_RCCR_SCS(MCXN_SCG_SCS_APLL),
+                        MMIO_POLL_HANDSHAKE);
+}
+#endif
+
+/*
+ * The core clock: 150 MHz from the board's crystal (CONFIG_MCXN_SOSC_HZ),
+ * else as the ROM left it, on FIRC.
  */
 int plat_init(void)
 {
+#if CONFIG_MCXN_SOSC_HZ != 0
+    int rc = clocks_init();
+
+    if (rc != PB_OK)
+        return rc;
+#endif
+
     /* No engine of the MCX N's has a driver yet (PKC, ELS): the core sets
      * Mbed TLS up (crypto.md 2, D-086) */
     return PB_OK;
@@ -281,6 +426,10 @@ int plat_get_info(struct pb_plat_info *info, char *extra, size_t extra_size)
                                                                             : 48000000u;
     else if (scs == MCXN_SCG_SCS_SIRC)
         src_hz = 12000000u;
+#if CONFIG_MCXN_SOSC_HZ != 0
+    else if (scs == MCXN_SCG_SCS_APLL)
+        src_hz = CONFIG_MCXN_SOSC_HZ / PLL0_NDIV * PLL0_MDIV / (2 * PLL0_PDIV);
+#endif
 
     info->soc = "MCX N";
     /* DIEID's major revision is the letter: 0xa, minor 1 is A1 */

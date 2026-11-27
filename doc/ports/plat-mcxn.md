@@ -45,12 +45,23 @@ life cycle state.
 | -------------------- | ---------------------------------------------------------------------------------- |
 | `plat_early_init()`  | Reads CMC `SRS`; the tick: CTIMER0 from FRO_12M (SCG SIRC, its output to the       |
 |                      | peripherals turned on), prescaled to 1 MHz                                         |
-| `plat_init()`        | The clocks as the ROM left them: the core on FIRC (48 MHz on PoEtato)              |
+| `plat_early_init()`  | First, the glitch detectors off (below)                                            |
+| `plat_init()`        | With a crystal (`MCXN_SOSC_HZ`, 24 MHz on PoEtato): the core at 150 MHz from PLL0  |
+|                      | on it, in RM 37.3.2's order: DCDC and LDO_CORE to overdrive (1.2 V), 3 flash wait  |
+|                      | states, the SRAM at 1.2 V, then the clock. Without one, on FIRC as the ROM left it |
 | Watchdog             | WWDT0 (`nxp_wwdt`) from clk_1m, 1 MHz through `WDT0CLKDIV`, which is halted out of |
 |                      | reset: in reset mode, locked, `CONFIG_WATCHDOG_TIMEOUT`. Not waited for: the      |
 |                      | divider's `UNSTAB`; the counter leaving FFh is                                     |
 | Reset reason         | CMC `SRS`: WWDT0/1, CDOG0/1, LOCKUP, FATAL, SECVIO, TAMPER, DAP, JTAG, SW, POR, VD, |
 |                      | PIN, the first in that order                                                       |
+
+**The glitch detectors are off.** The ROM arms the SPC's analog glitch detector and the digital
+GDET0 and GDET1 to reset the chip. They trip on the change to the overdrive voltage (on board 1: a
+FATAL and SECVIO reset, then VD with the SPC's alone off), and NXP recommends turning them off in
+early start-up and setting a GDET up again for a new voltage (SRM Rev. 7, 19.1). `plat_early_init()`
+does what NXP's `SystemInit()` does: both out of the ITRC's chip reset, the SPC's disabled and
+locked, the GDETs disabled. Physical attacks are outside pb's threat model (`security.md` 5); using
+the detectors again, at the overdrive voltage and characterised, is for later.
 
 ## 3. Services
 
@@ -96,7 +107,7 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | The ROM starts the stub, the stub starts pb     | PoEtato board 1, 2026-11-27: SWD, PC at the stub's    |
 |                                                 | reset handler after the ROM, pb at `plat_reset()`     |
 | Banner, tick, SoC info on the console           | PoEtato board 1, the J4 console: `SoC MCX N rev A1,`  |
-|                                                 | `CPU 48 MHz`                                          |
+|                                                 | `CPU 150 MHz`                                         |
 | `SRS` after a software reset: `SW (0x4010)`     | PoEtato board 1                                       |
 | WWDT0 resets a hang; the ROM boots pb again     | PoEtato board 1: `WWDT0 (0x2010)` on the console     |
 | WWDT0 doesn't count while the core is halted    | PoEtato board 1: TV unchanged over 3 s of a halt     |
