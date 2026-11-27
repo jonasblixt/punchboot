@@ -64,6 +64,8 @@
 #define MCXN_GATE_PORT0                       0, 13
 #define MCXN_GATE_PORT1                       0, 14
 #define MCXN_GATE_PORT3                       0, 16
+#define MCXN_GATE_PORT4                       0, 17
+#define MCXN_GATE_GPIO(n)                     0, (19 + (n)) /* GPIO0 to GPIO4 */
 #define MCXN_GATE_FLEXSPI                     0, 11
 #define MCXN_GATE_LP_FLEXCOMM(n)              1, (11 + (n))
 #define MCXN_GATE_CTIMER0                     1, 26
@@ -245,6 +247,13 @@
 #define MCXN_PCR_DSE                  (1u << 6) /* High drive; 0: low */
 #define MCXN_PCR_MUX(x)               (((x) & 0xf) << 8)
 #define MCXN_PCR_IBE                  (1u << 12) /* Input buffer: off out of reset */
+
+/* GPIOn, n 0 to 4: the pins' data, one bit per pin (RM, RGPIO) */
+#define MCXN_GPIO_BASE(n)             (0x50096000 + 0x2000 * (n))
+#define MCXN_GPIO_PSOR(n)             (MCXN_GPIO_BASE(n) + 0x44) /* Set */
+#define MCXN_GPIO_PCOR(n)             (MCXN_GPIO_BASE(n) + 0x48) /* Clear */
+#define MCXN_GPIO_PTOR(n)             (MCXN_GPIO_BASE(n) + 0x4c) /* Toggle */
+#define MCXN_GPIO_PDDR(n)             (MCXN_GPIO_BASE(n) + 0x54) /* 1: output */
 
 /* LP_FLEXCOMMn: the LPUART's registers at the base, PSELID at 0xff8 */
 #define MCXN_LP_FLEXCOMM_BASE(n) \
