@@ -1,10 +1,10 @@
 # The boot flow contract
 
 **State: reviewed (2026-11-11), D-032, D-038 to D-041, D-043, D-044, D-046, D-048, D-050,
-D-055, D-061.** Level 2 (`process.md`).
+D-055, D-061, D-100.** Level 2 (`process.md`).
 
-No open items in what 3.0.0 has; the installed source (4.5) is open, below. The draft's
-seventeen, as decided and written into the text:
+No open items. The draft's seventeen, and what came after them, as decided and written into
+the text:
 
 | Item | Rule                                                                                    | By             |
 | ---- | --------------------------------------------------------------------------------------- | -------------- |
@@ -30,19 +30,11 @@ seventeen, as decided and written into the text:
 | 16   | `linux,initrd-*` stay 32 bits where both addresses fit (5.2)                            | Level 1, D-038 |
 | 17   | The preconditions are checked before `early_boot()` (2)                                 | D-039          |
 | 18   | The delivery through OP-TEE on ARMv7-A (5.7)                                            | D-085          |
-
-**Open, the installed source** (4.5; proposed on the MCX N port's branch, not part of 3.0.0):
-
-1. A fourth source: a candidate whose image is copied into an execution slot, a partition that
-   is booted in place, and runs there. For a board whose systems are kept where nothing runs
-   (a SPI NOR) and whose code runs from one mapped flash, linked for one address.
-2. The candidate's image is verified on its source before the execution slot is written, so a
-   bad image never destroys the installed one.
-3. The execution slot is verified in place after the copy, as any partition booted in place:
-   what runs is what was hashed where it runs.
-4. "Installed" is the execution slot holding a header equal, byte for byte, to the candidate's.
-5. The order of the writes: the slot's header is erased first and written last.
-6. How a board names it: `board.md` 2.10.
+| 19   | The installed source (4.5): verified on its source before the execution slot is         | D-100          |
+|      | written, copied, verified in place; installed is a header equal byte for byte; the      |                |
+|      | slot's header erased first and written last, the whole slot by erase unit; the slot     |                |
+|      | isn't bootable; never with speculative mode (3.6). Proposed on the MCX N port's branch, |                |
+|      | not part of 3.0.0                                                                       |                |
 
 From the final read: pb's status stays and pb's version joins pb's information (5.6, D-043); the
 flow is written for any image format, and names bpak only in 4.4 (D-044). After the review
@@ -288,6 +280,9 @@ For a system that must stay reachable for an update when no slot is viable. With
 6. It depends on `CONFIG_ENABLE_WATCHDOG`: without one, a hang stays hung.
 7. No format change: the first and the third case follow from the state and their alternation is
    `enable`; the second writes nothing.
+8. Not with the installed source (4.5, D-100): `BOOT_INSTALL` depends on `!BOOT_AB_SPECULATIVE`,
+   so a build can't have both. Each alternation is a switch of system, which installs: an erase
+   and a write of the execution slot on every boot, bounded only by the flash's endurance.
 
 `BOOT_AB_SPECULATIVE` is the only switch, and it carries the watchdog dependency. The board's
 `rollback_mode` field (`struct boot_ab_state_config`) goes: two switches that must agree fail
@@ -316,7 +311,7 @@ goes), the other policies in `pbstate`.
 | In place    | Boards that run from memory mapped flash | A partition mapped at an address: the image is            |
 |             |                                          | verified where it is and runs there                       |
 | Installed   | Boards that keep their systems where     | A partition whose image is copied into the board's        |
-| (Open, 4.5) | nothing runs, and run from one mapped    | execution slot, verified there and run there              |
+| (4.5)       | nothing runs, and run from one mapped    | execution slot, verified there and run there              |
 |             | flash                                    |                                                           |
 
 The in place source is a property of a partition, so that any policy can hand one out: a flag
@@ -415,10 +410,10 @@ by a build that has bpak; a product's build may leave it out (D-061).
   changes outside this table: the part ids a board names (`board.md` 2.7), the host's command,
   whether one build accepts several formats (`roadmap.md`).
 
-### 4.5 The installed source [optional, Open]
+### 4.5 The installed source [optional, CONFIG_BOOT_INSTALL]
 
-**Open (1) to (6)**, listed at the top. **Not yet in the code (the MCX N port; a finding when
-the records take the port).** For a board whose systems are partitions on storage that
+Decided in D-100. **Not yet in the code (the MCX N port; a finding when the records take the
+port).** For a board whose systems are partitions on storage that
 nothing runs from (a SPI NOR) and whose code runs from one memory mapped flash, linked for one
 address: the execution slot, a partition that is booted in place (4.1). The board names the slot
 and the partitions installed into it (`board.md` 2.10). The policies don't change: a candidate is
@@ -432,14 +427,17 @@ An attempt on an installed candidate:
    partition (4.4), is equal to the candidate's, byte for byte. Then the attempt is the in place
    source's on the execution slot (4.1, 4.2): its header is checked again, its payload hashed
    where it is. If that fails, the attempt goes on with 3: the slot's contents were damaged.
-3. **Verify on the source**: placement (4.3) with the execution slot's mapped range as the
-   allowed memory, then every part read from the candidate's partition and hashed, and the
-   payload's hash compared (4.2 steps 4 to 6). Nothing is written before this passed, so an image
-   that is refused leaves the installed one as it was, and the next candidate may be it.
-4. **Copy**: the execution slot's header is erased, each part is written at its load address
-   inside the slot, chunk by chunk with a kick of the watchdog per chunk, and the header is
-   written last. A power cut leaves a slot without a valid header, which matches no candidate:
-   the next attempt copies again, from a source that wasn't changed.
+3. **Verify on the source**: placement (4.3) with the execution slot's mapped range, without
+   the header's place, as the allowed memory (as for the slot in place, 4.1), then every part
+   read from the candidate's partition and hashed, and the payload's hash compared (4.2 steps 4
+   to 6). Nothing is written before this passed, so an image that is refused leaves the
+   installed one as it was, and the next candidate may be it.
+4. **Copy**: the execution slot is erased, the erase units that hold its header first, then the
+   rest of the slot. Each part is written at its load address inside the slot, chunk by chunk.
+   The header is written last, into flash that is already erased: its write erases nothing.
+   The watchdog is kicked per erase unit and per chunk. A power cut leaves a slot without a
+   valid header, which matches no candidate: the next attempt copies again, from a source that
+   wasn't changed.
 5. **Verify in place**: the in place source's attempt on the execution slot (4.1, 4.2), with the
    cache dropped first. This is the verification that counts (`security.md` 4.1, 4.2): what runs
    is what was hashed where it runs. Step 3 is there for availability, not for security, and a
@@ -452,6 +450,22 @@ An attempt on an installed candidate:
   candidate then copies.
 - Every byte pb writes into the slot was hashed in 3 and is hashed again in 5; nothing runs
   before 5 passed.
+- **What has to fit is the image, not the partition.** Step 3 keeps every part inside the slot
+  without its header; a system's partition may be larger than the slot.
+- **The whole slot is erased,** not only what the parts cover, so nothing of the system
+  installed before stays mapped beside the new one. An erase unit may be larger than the
+  header (the MCX N's internal flash: 8 KiB sectors, a 4 KiB header), so the header's erase
+  unit can hold the last bytes the image may use: it is erased first with the header, and
+  written in 4 like the rest of the slot.
+- **A torn slot is read without a fault.** A power cut in an erase or a write can leave bytes
+  the flash reports as an uncorrectable error. pb reads them as they are, and the header's
+  comparison (2) or the verification in place (5) refuses them. The platform keeps such a read
+  from becoming a bus fault (`plat-mcxn.md` 3): one that faulted would stop every boot,
+  before any candidate.
+- **The slot isn't bootable** (`board.md` 2.10): `boot part` can't name it (section 6). A host
+  may still write it: a header that doesn't match the candidate's is copied over in the next
+  boot.
+- **Not with speculative mode** (3.6, item 8): its alternation would install on every boot.
 - Boot time (`principles.md` 4): a boot of the installed system reads the source's header only;
   only a switch of system (an update or a fallback) copies.
 - The slot is written through bio, as any partition (`bio.md`), on a device the board set up as
@@ -766,7 +780,8 @@ Like the wire (D-008, `compatibility.md`):
       whose attempt can't be written is started only when no verified slot is left.
 - [ ] Every candidate goes through 4.2 and 4.3, and every byte pb loads is hashed.
 - [ ] An installed candidate is verified on its source before the execution slot is written, and
-      in place after it (4.5).
+      in place after it; the whole slot is erased, the header's erase unit first, and the header
+      written last without an erase; a torn slot reads without a fault (4.5).
 - [ ] The flow names no image format: what it reads from an image is in 4.4's table.
 - [ ] Placement is the allow list of 4.3, also for what a handover grows or writes.
 - [ ] A handover is an entry, four arguments and what it wrote; it reads pb's information, not the

@@ -120,6 +120,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-097 | F-447 doesn't gate 3.0.0                         | In force; changes D-092's list                     |
 | D-098 | The working records leave the repository         | In force                                           |
 | D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
+| D-100 | The installed source                             | In force; the MCX N port's branch, not 3.0.0       |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2411,3 +2412,40 @@ over, as before.
   one, 128 s, where a release wrapped it into a short one; `CONFIG_WATCHDOG_TIMEOUT`'s range,
   1 to 127.
 - The 8X is as it was: its SCFW takes milliseconds, and n s is n s there.
+
+## D-100: The installed source (2026-11-27)
+
+The review of `boot.md` 4.5 and `board.md` 2.10, Open (1) to (6), proposed on the MCX N port's
+branch for a board whose systems are kept on a SPI NOR and whose code runs from one execution
+slot in the internal flash, linked for one address. Not part of 3.0.0.
+
+- **(1) to (6) hold as proposed:** a fourth source; verified on its source before the slot is
+  written, so a bad image never destroys the installed one; verified in place after the copy,
+  the verification that counts; installed is the slot's header equal, byte for byte, to the
+  candidate's; the slot's header erased first and written last; the board names it in its data.
+- **The erase is by erase unit, and the whole slot.** An erase unit can be larger than the
+  header (the MCX N: 8 KiB sectors, a 4 KiB bpak header), so the header's unit holds bytes the
+  image may use. It is erased first, then the rest of the slot; the parts are written, and the
+  header last into erased flash, with no erase of its own. The whole slot, so that nothing of
+  the system installed before stays mapped beside the new one. The watchdog is kicked per erase
+  unit as well as per chunk.
+- **No size rule for an installed partition.** `board.md` 2.10 had "no larger than the slot",
+  which a board with 1 MiB systems and an 880 KiB slot fails while every image it boots fits.
+  What has to fit is the image: placement keeps its parts inside the slot without its header.
+- **A torn slot is read without a fault.** A power cut in an erase or a write can leave bytes
+  the flash reports as an uncorrectable ECC error. The power cut is safe only if pb's read of
+  the slot returns them rather than faulting: on the MCX N, `NVM_CTRL` `DIS_MBECC_ERR_DATA`
+  stays set, as it is out of reset (`plat-mcxn.md` 3), and pb never clears it.
+- **The slot isn't bootable.** "Never a candidate" holds for `boot part` too. A host may still
+  write the slot, which bring-up uses; a header that doesn't match is copied over.
+- **Never with speculative mode.** Its alternation is a switch of system on every boot, so an
+  install: an erase and a write of the slot per boot, which only the flash's endurance bounds.
+  `CONFIG_BOOT_INSTALL` depends on `!BOOT_AB_SPECULATIVE`, and the board's `install` member is
+  there only with it: a board can't build both.
+
+Why: the review read the text against the in place code, the MCX N's flash driver and its
+reference manual, and a board's flash layout. The design held; what it didn't say was how an
+erase unit larger than the header is erased, what a read of a torn slot does, and what
+speculative mode would cost.
+
+Compatibility: new, off by default; no board or image changes. Code: the MCX N port.
