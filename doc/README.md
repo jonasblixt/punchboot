@@ -30,6 +30,7 @@ What a reader needs of a finding is in the text that cites it; the releases' kno
 |                |                 | `crypto.md`                          | Reviewed (D-071)           |
 |                |                 | `usb.md`                             | Reviewed (D-072)           |
 | 4 Ports        | `ports/`        | `plat-imx.md`                        | Follows `platform.md`      |
+|                |                 | `plat-mcxn.md`                       | Draft                      |
 |                |                 | `imx8m-ddr.md`, `spec-dwc-ddrphy.md` | Records of one port's work |
 
 The states (draft, reviewed, in force) are `process.md` 4. A document also says its state in its
