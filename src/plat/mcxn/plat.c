@@ -500,13 +500,27 @@ int plat_lockdown(void)
 }
 
 /*
- * No key's status can be read yet: the ROM's RoT keys and their revocation
- * (CFPA) aren't the port's yet, so no image verifies and command mode's
- * token is refused (rot.c, security.md 4.4). No life cycle: command mode is
- * open (system.md 4).
+ * Key revocation isn't the port's yet (platform.md 4.1): the ROM's RoT keys
+ * and their revocation bits are in CMPA and CFPA (SRM 9.4), which pb doesn't
+ * read. Every key of the board's is active and none can be revoked, as on a
+ * SoC whose revocation pb doesn't support: revoke_key refuses. No life
+ * cycle: command mode is open (system.md 4).
  */
+static int read_key_status(const struct rot_key *key)
+{
+    (void)key;
+    return PB_OK;
+}
+
+static int revoke_key(const struct rot_key *key)
+{
+    (void)key;
+    return -PB_ERR_NOT_SUPPORTED;
+}
+
 const struct rot_config plat_rot = {
-    .read_key_status = NULL,
+    .revoke_key = revoke_key,
+    .read_key_status = read_key_status,
     .revoke_slots = 0,
 };
 

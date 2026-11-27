@@ -7,13 +7,18 @@
  *
  * NXP's on-chip flash, the flash memory unit (FMU, IP name MSF1), as on the
  * MCX N (RM Rev. 7, chapter 8). One block device of the whole flash, in
- * sectors (8 KiB), read through the map and erased and programmed with the
+ * blocks of 4 KiB, read through the map and erased and programmed with the
  * FMU's commands.
  *
+ * The block is half the erase unit, a sector of 8 KiB, so that a bpak
+ * header, a partition's last 4 KiB, starts on a block (bio.md 2.3). An
+ * erase covers whole sectors: an even number of blocks from an even block,
+ * or it is refused (-PB_ERR_PARAM) and nothing is erased (bio.md 3.3).
+ *
  * The longest time per unit (drivers.md 3), the MCX N data sheet's maxima
- * (Rev. 8.2, Table 42) with the margin of NXP_MSF1_*_TIMEOUT_us: a block's
- * erase is one Erase Sector (22 ms), its write 64 Program Page (750 us
- * each), a read a copy from the map. Every wait returns -PB_ERR_TIMEOUT at
+ * (Rev. 8.2, Table 42) with the margin of NXP_MSF1_*_TIMEOUT_us: two
+ * blocks' erase is one Erase Sector (22 ms), a block's write 32 Program
+ * Page (750 us each), a read a copy from the map. Every wait returns -PB_ERR_TIMEOUT at
  * its bound.
  *
  * A write programs only pages that were erased: a page that doesn't read
@@ -37,7 +42,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NXP_MSF1_SECTOR_SIZE 8192 /* The erase unit, and the block */
+#define NXP_MSF1_SECTOR_SIZE 8192 /* The erase unit */
+#define NXP_MSF1_BLOCK_SIZE  4096 /* The block, half a sector */
 #define NXP_MSF1_PAGE_SIZE   128 /* The program unit */
 
 struct nxp_msf1_config {

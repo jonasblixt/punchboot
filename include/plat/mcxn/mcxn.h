@@ -15,11 +15,9 @@
 #define INCLUDE_PLAT_MCXN_MCXN_H
 
 /* System memory map (RM Table 16), Secure aliases */
-#define MCXN_FLASH_BASE 0x10000000 /* 2 MiB, two 1 MiB banks */
-#define MCXN_FLASH_SIZE 0x200000
-#define MCXN_FLASH_NS_BASE                     \
-    0x00000000 /* The same flash, the alias an \
-                  application is linked for */
+#define MCXN_FLASH_BASE                       0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_FLASH_SIZE                       0x200000
+#define MCXN_FLASH_NS_BASE                    0x00000000 /* The same flash, Non-secure */
 #define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
 #define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMG, 384 KiB */
 #define MCXN_SRAM_END                         0x30060000 /* RAMH: RAMB's and RAMX's ECC */

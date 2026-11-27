@@ -241,13 +241,13 @@ static int nxp_msf1_read(bio_dev_t dev, lba_t lba, size_t length, void *buf)
 {
     (void)dev;
 
-    memcpy(buf, (const void *)(cfg->map_base + (uintptr_t)lba * NXP_MSF1_SECTOR_SIZE), length);
+    memcpy(buf, (const void *)(cfg->map_base + (uintptr_t)lba * NXP_MSF1_BLOCK_SIZE), length);
     return PB_OK;
 }
 
 static int nxp_msf1_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
 {
-    uintptr_t offset = (uintptr_t)lba * NXP_MSF1_SECTOR_SIZE;
+    uintptr_t offset = (uintptr_t)lba * NXP_MSF1_BLOCK_SIZE;
     const uint8_t *data = buf;
     int rc;
 
@@ -267,10 +267,20 @@ static int nxp_msf1_erase(bio_dev_t dev, lba_t first_lba, size_t count)
 {
     int rc;
 
+    const size_t per_sector = NXP_MSF1_SECTOR_SIZE / NXP_MSF1_BLOCK_SIZE;
+
     (void)dev;
 
-    for (size_t i = 0; i < count; i++) {
-        rc = erase_sector((uintptr_t)(first_lba + i) * NXP_MSF1_SECTOR_SIZE);
+    /* Only whole sectors: half of one can't be erased */
+    if ((first_lba % per_sector) != 0 || (count % per_sector) != 0) {
+        LOG_ERR("Blocks %u to %u aren't whole sectors",
+                (unsigned int)first_lba,
+                (unsigned int)(first_lba + count - 1));
+        return -PB_ERR_PARAM;
+    }
+
+    for (size_t i = 0; i < count; i += per_sector) {
+        rc = erase_sector((uintptr_t)(first_lba + i) * NXP_MSF1_BLOCK_SIZE);
 
         if (rc != PB_OK)
             return rc;
@@ -301,11 +311,8 @@ int nxp_msf1_init(const struct nxp_msf1_config *config)
         return -PB_ERR_IO;
     }
 
-    dev = bio_allocate(0,
-                       config->size / NXP_MSF1_SECTOR_SIZE - 1,
-                       NXP_MSF1_SECTOR_SIZE,
-                       config->uuid,
-                       config->name);
+    dev = bio_allocate(
+        0, config->size / NXP_MSF1_BLOCK_SIZE - 1, NXP_MSF1_BLOCK_SIZE, config->uuid, config->name);
 
     if (dev < 0)
         return dev;
