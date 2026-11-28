@@ -56,7 +56,9 @@ image; there is no loader in front of it. The same image starts in every life cy
 
 **Not yet in the code (the MCX N port):** `PB_IN_PLACE` chooses `src/link_inplace.lds`, but that
 script is a copy of `src/link.lds`'s lists, not yet the files both include (`platform.md` 5.4).
-The ROM's flash functions (`ifr_rom.c`, `slc configure`) weren't run from pb in place yet.
+Of the ROM's flash functions, `ffr_cust_factory_page_write` ran from pb in place (PoEtato board
+1, 2026-11-28, `write_cmpa()` called over SWD); `slc configure` as a whole and the CFPA's write
+didn't yet.
 
 **Two copies (the ROM's dual image boot, SRM 8.3.1.1.3).** With the CMPA's `FLASH_REMAP_SIZE`
 (word 1, bits 4:0) N, the ROM takes an image at the start of each bank, (N + 1) x 32 KiB at most:
