@@ -121,6 +121,10 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-098 | The working records leave the repository         | In force                                           |
 | D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
 | D-100 | The installed source                             | In force; the MCX N port's branch, not 3.0.0       |
+| D-101 | pb in place on the MCX N, a draft                | Closed by D-103: not taken                         |
+| D-102 | pb's two copies and its trial update, a draft    | Closed by D-103: not taken                         |
+| D-103 | The MCX N: pb in RAM, both copies written        | In force; its text not reviewed; the MCX N port's  |
+|       |                                                  | branch, not 3.0.0                                  |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2449,3 +2453,105 @@ erase unit larger than the header is erased, what a read of a torn slot does, an
 speculative mode would cost.
 
 Compatibility: new, off by default; no board or image changes. Code: the MCX N port.
+
+## D-101: pb in place on the MCX N, a draft that wasn't taken (2026-11-28)
+
+A draft on the branch `work-3.0.0-mcxn`, with `platform.md` 5.4 there. Recorded here so that
+the number means the same on both branches. D-103 decided otherwise.
+
+What it proposed: on a platform whose ROM starts an image where it is stored, pb runs there.
+Its code and constants stay in the flash, and only what it writes is in RAM. On the MCX N
+that removes the load stub.
+
+Built and run on PoEtato board 1 (2026-11-28):
+
+- It works. pb boots the installed system in 28.4 ms from its tick, where pb in RAM took 24.5
+  ms after the stub's copy of 4.5 to 5.3 ms: about the same from the ROM's jump.
+- pb takes 169 KiB of RAM with PoEtato's configuration, where pb in RAM takes 258 KiB.
+
+Why it wasn't taken: pb in place can't write the copy it runs from. Everything a host or the
+next stage does to replace pb then has to go through the other copy, and D-102 is what making
+that safe came to.
+
+It stays the way out for a part with 352 KB of RAM, whose 224 KiB of SRAM don't hold pb in RAM
+today (D-103).
+
+## D-102: pb's two copies kept equal by pb, and its trial update, a draft that wasn't taken (2026-11-28)
+
+A draft on the branch `work-3.0.0-mcxn`, with `boot.md` 2.1 and 2.2, `platform.md` 5.5 and
+`board.md` 2.11 there. Recorded here so that the number means the same on both branches.
+D-103 decided otherwise.
+
+What it proposed, for pb in place (D-101) and a ROM that boots one of two copies:
+
+- **A step in every boot** that compares the copy that doesn't run with the one that runs, and
+  writes it when they differ.
+- **A trial update:** a new pb written into the other copy and committed with a record in a
+  partition of its own; pb has the ROM start it once; the new pb keeps itself when it has
+  loaded and verified a system, and the old one writes itself back when it hasn't.
+
+Built, tested on the host with a power cut at every flash operation, and run on PoEtato board
+1 (2026-11-28): a trial kept, a trial the ROM refused, a write that wasn't committed, and the
+repair of a copy without its header.
+
+Why it wasn't taken: it came to much more than the problem is worth.
+
+- A record, three progress slots and a partition for them.
+- A rule that the other copy is written only while the preferred one runs, and a lockdown
+  with that condition.
+- An exception in the step for a new pb that waits.
+- 25 ms more in every boot for the comparison, which doubled the time to the jump.
+
+What it protected and D-103 doesn't: a pb that passes the ROM's check and doesn't boot a
+system was started once and then written over. D-103 accepts that case.
+
+## D-103: On the MCX N pb runs from RAM behind its load stub, and both copies are written by whoever updates pb (2026-11-29)
+
+Decided after D-101 and D-102 were built and tried. The text that follows it
+(`plat-mcxn.md` 2 and 4.3, `platform.md` 4.4, `updates.md` 7) isn't reviewed yet. The MCX N
+port's branch, not part of 3.0.0.
+
+- **pb runs from the SRAM.** The image in the flash is the load stub and pb after it, signed
+  as one image that the ROM verifies and runs in place. The stub copies pb to RAM
+  (`plat-mcxn.md` 2).
+- **pb can then write either copy.** Both are partitions like any other: a host writes them
+  in command mode, and the lockdown leaves them writable to the next stage.
+- **The ROM's dual image boot stays on.** Both copies are signed without a version, so the ROM
+  prefers bank 0's and boots bank 1's when bank 0's fails its check.
+- **Whoever updates pb writes both copies,** one after the other, and checks the first before
+  it starts on the second. At every moment one of them is whole, so a power cut leaves a pb
+  that the ROM boots.
+- **pb does nothing to the copies.** No step, no record and no trial.
+- **The port tells when pb runs from the copy the ROM doesn't prefer:** a line in pb's log,
+  and a function a board asks (`mcxn_pb_fallback_copy()`). A board reports it to the next
+  stage as `board-degraded` and says why in its status (`board.md` 2.3, D-050). The preferred
+  copy then failed the ROM's check, and whoever updates pb knows to write it again.
+- **The lockdown locks the remap,** so the next stage can't change which copy is where in
+  the map.
+
+Accepted with it:
+
+- **A pb that passes the ROM's check and doesn't work is in both copies after an update.**
+  The ROM falls back on a failed check only, not on a pb that hangs. Such a board needs SWD
+  or the ROM's ISP. D-102's trial covered this, and is what it cost.
+- **The RAM.** pb in RAM takes 258 KiB with PoEtato's configuration. The parts with 512 KB of
+  RAM have 384 KiB of SRAM, and the RAM is the next stage's again after the jump. The parts
+  with 352 KB have 224 KiB of SRAM, and pb doesn't link for them today: for those pb gets
+  smaller, or runs in place as D-101 drafted.
+- **Nothing repairs a copy by itself.** A copy that fails its signature is counted by the ROM
+  at every boot until it is written again, a CFPA page each time. The report above is what
+  tells.
+
+Considered and not taken:
+
+- **D-102's step alone,** as a repair: 25 ms in every boot, and with both copies written by
+  the updater it would only repair.
+- **pb in place without the trial:** the next stage could still write both copies, but
+  command mode, which runs from one of them, couldn't install a pb, and it is how pb is
+  written in development and in production.
+- **An entry of its own in pb's status** (`pb-fallback-copy`, `boot.md` 5.6): pb reserves
+  room in a device tree for the longest list of its status' strings, so a third string takes
+  16 bytes more in every tree, 212 where it is 196, for a condition only this port has. The
+  board's `board-degraded` is there already.
+
+Compatibility: nothing changes outside the MCX N port. Nothing on the wire or in the handover.

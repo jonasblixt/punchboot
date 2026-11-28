@@ -368,7 +368,19 @@ int plat_init(void)
 #endif
 
     status.crypto_engine = crypto_init();
+
+    /* Whoever updates pb writes bank 0's copy again (D-103) */
+    if (mcxn_pb_fallback_copy())
+        LOG_ERR("pb runs from bank 1's copy: bank 0's failed the ROM's check");
+
     return PB_OK;
+}
+
+/* The ROM turns the remap on for bank 1's copy of pb, which it boots when
+ * bank 0's failed its check (plat-mcxn.md 2) */
+bool mcxn_pb_fallback_copy(void)
+{
+    return MCXN_NPX_REMAP_LIM(mmio_read_32(MCXN_NPX_REMAP)) != 0;
 }
 
 #ifdef CONFIG_MCXN_CM_USB1
@@ -539,11 +551,21 @@ int plat_get_boot_source(struct pb_boot_source *src)
     return PB_OK;
 }
 
-/* Nothing locked yet: the flash remap (NPX REMAP), the flash's access
- * control and the debug access come with the port's later steps
- * (plat-mcxn.md) */
+/*
+ * The flash remap is locked (REMAPLK, plat-mcxn.md 4.3): the next stage
+ * can't change which copy of pb is where in the map. The copies stay
+ * writable to it (D-103). The flash's access control and the debug access
+ * come with the port's later steps.
+ */
 int plat_lockdown(void)
 {
+    mmio_write_32(MCXN_NPX_REMAP, MCXN_NPX_REMAP_LOCK);
+
+    if (!(mmio_read_32(MCXN_NPX_REMAP) & MCXN_NPX_REMAP_REMAPLK)) {
+        LOG_ERR("The flash remap didn't lock");
+        return -PB_ERR_STATE;
+    }
+
     return PB_OK;
 }
 

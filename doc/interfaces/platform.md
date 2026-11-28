@@ -540,6 +540,11 @@ its header.
 It may be called more than once before a reset (a boot that stopped after it, then a boot from
 command mode): locking what is already locked is not an error.
 
+Where the ROM boots one of two copies of pb (D-103; the MCX N, `plat-mcxn.md` 2), the lockdown
+also locks what the ROM leaves open of its choice (the MCX N: the flash remap), so that the
+next stage can't change which copy is where in the map. The copies themselves stay writable
+to the next stage, which may be what updates pb.
+
 Failure: the boot doesn't jump. It is not one of 2.3's preconditions, it is known only here.
 
 What follows a failure is the flow's (`boot.md` 2, `board.md` 5.4): pb stops, as after any
