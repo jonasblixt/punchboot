@@ -5,9 +5,8 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * NXP MCX N (doc/ports/plat-mcxn.md). pb runs in the Secure state from the
- * SRAM, where the load stub copied it (stub.S, the image stage in
- * makefile.mk).
+ * NXP MCX N (doc/ports/plat-mcxn.md). pb runs in the Secure state, in place
+ * from the internal flash, where the ROM starts it (platform.md 5.4).
  */
 
 #include <arch/arch.h>
@@ -85,6 +84,13 @@ int mcxn_flash_init(const unsigned char *uuid)
         .map_base = MCXN_FLASH_BASE,
         .size = MCXN_FLASH_SIZE,
         .caches_clear = mcxn_flash_caches_clear,
+        /* pb runs in place, from PB_ENTRY: its room and what the ROM's
+         * signature has after it, to the end of the sector (platform.md
+         * 5.4). With the ROM's remap on, this range of the map is the copy
+         * that runs as well (plat-mcxn.md 2) */
+        .protected_offset = PB_ENTRY - MCXN_FLASH_BASE,
+        .protected_size = (PB_SIZE + NXP_MSF1_SECTOR_SIZE - 1) / NXP_MSF1_SECTOR_SIZE *
+                          NXP_MSF1_SECTOR_SIZE,
     };
 
     /* The flash's program and erase timing (NXP's mflash driver does the

@@ -10,8 +10,10 @@
  * launch the command, write the phrase or the page through the map once
  * PEWEN allows it, clear PERDY, wait for CCIF.
  *
- * pb runs from RAM, so nothing is fetched from the flash while a command
- * runs: no read-while-write rule to keep (RM 8.3.2).
+ * A flash block can't be read while a command runs in it, from PERDY's
+ * clear to CCIF (RM 8.3.2), and pb may run from that block (in place,
+ * platform.md 5.1). So the end of a command, command_run(), is in RAM and
+ * fetches nothing from the flash; the rest runs where pb does.
  */
 
 #include <drivers/memc/nxp_msf1.h>
@@ -55,7 +57,51 @@
 #define NXP_MSF1_PROGRAM_TIMEOUT_us (2 * 750)
 #define NXP_MSF1_PHASE_TIMEOUT_us   1000
 
+/* command_run()'s bound is a count of its loop's turns, as the tick's code
+ * may be in the flash: more turns in a microsecond than a core makes of
+ * them (one is a read of FSTAT and a compare, 5 cycles or more, so 30 at
+ * 150 MHz), which makes the bound the time-out or longer */
+#define NXP_MSF1_TURNS_PER_us       64
+
+/* In RAM, copied with .data where pb runs in place (src/link_inplace.lds):
+ * not inlined into code that is in the flash, and called by its address,
+ * which a branch from the flash doesn't reach */
+#define __ramfunc                   __section(".ramfunc") __attribute__((noinline, long_call))
+
 static const struct nxp_msf1_config *cfg;
+
+/*
+ * The end of a command: PERDY's clear runs the operation, then the wait
+ * for CCIF. One that doesn't end in 'turns' is aborted here, so that the
+ * flash can be read again when this returns; an abort may take longer than
+ * the command (RM 8.3.1.1.4), bounded as the command. Returns FSTAT, and
+ * in '*ended' whether the operation ended by itself.
+ *
+ * Nothing in it may be fetched from the flash: no call, no constant from
+ * a pool outside it, the registers by the address it is given.
+ */
+static __ramfunc uint32_t command_run(uintptr_t fmu_base, uint32_t turns, bool *ended)
+{
+    volatile uint32_t *fstat_reg = (volatile uint32_t *)(fmu_base + FMU_FSTAT);
+    volatile uint32_t *fctrl_reg = (volatile uint32_t *)(fmu_base + FMU_FCTRL);
+    uint32_t left = turns;
+
+    *fstat_reg = FSTAT_PERDY;
+
+    while (!(*fstat_reg & FSTAT_CCIF) && left != 0)
+        left--;
+
+    *ended = (*fstat_reg & FSTAT_CCIF) != 0;
+
+    if (!*ended) {
+        *fctrl_reg |= FCTRL_ABTREQ;
+
+        for (left = turns; !(*fstat_reg & FSTAT_CCIF) && left != 0; left--)
+            ;
+    }
+
+    return *fstat_reg;
+}
 
 /* A command that didn't end is aborted, so that the flash can be read
  * again: a read while a command runs is a bus fault (RM 8.3.2). An abort
@@ -151,24 +197,31 @@ static int command_start(uint8_t fcmd, uint32_t pewen)
 static int command_finish(uint32_t timeout_us)
 {
     uint32_t status;
+    bool ended;
     int rc;
 
+    /* The flash is readable until PERDY's clear (RM 8.3.2) */
     rc = wait_fstat(FSTAT_PERDY, FSTAT_PERDY, NXP_MSF1_PHASE_TIMEOUT_us, "PERDY");
-
-    if (rc == PB_OK) {
-        mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_PERDY);
-        rc = wait_fstat(FSTAT_CCIF, FSTAT_CCIF, timeout_us, "the command");
-    }
 
     if (rc != PB_OK) {
         command_abort();
         return rc;
     }
 
+    status = command_run(cfg->fmu_base, timeout_us * NXP_MSF1_TURNS_PER_us, &ended);
+
+    if (!ended) {
+        LOG_ERR("Timeout, the command (FSTAT 0x%08x)", status);
+        mmio_write_32(cfg->fmu_base + FMU_FSTAT, FSTAT_ERRORS);
+
+        if (cfg->caches_clear != NULL)
+            cfg->caches_clear();
+
+        return -PB_ERR_TIMEOUT;
+    }
+
     if (cfg->caches_clear != NULL)
         cfg->caches_clear();
-
-    status = fstat();
 
     if (status & (FSTAT_ERRORS | FSTAT_FAIL)) {
         LOG_ERR("FSTAT 0x%08x", status);
@@ -245,6 +298,14 @@ static int nxp_msf1_read(bio_dev_t dev, lba_t lba, size_t length, void *buf)
     return PB_OK;
 }
 
+/* pb doesn't write where it runs (platform.md 5.4): a range that touches
+ * the protected one is refused whole, before any of it is written */
+static bool is_protected(uintptr_t offset, size_t length)
+{
+    return cfg->protected_size != 0 && offset < cfg->protected_offset + cfg->protected_size &&
+           offset + length > cfg->protected_offset;
+}
+
 static int nxp_msf1_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
 {
     uintptr_t offset = (uintptr_t)lba * NXP_MSF1_BLOCK_SIZE;
@@ -252,6 +313,11 @@ static int nxp_msf1_write(bio_dev_t dev, lba_t lba, size_t length, const void *b
     int rc;
 
     (void)dev;
+
+    if (is_protected(offset, length)) {
+        LOG_ERR("0x%08x is where pb runs: not written", (unsigned int)offset);
+        return -PB_ERR_PARAM;
+    }
 
     for (size_t done = 0; done < length; done += NXP_MSF1_PAGE_SIZE) {
         rc = program_page(offset + done, data + done);
@@ -279,6 +345,11 @@ static int nxp_msf1_erase(bio_dev_t dev, lba_t first_lba, size_t count)
         return -PB_ERR_PARAM;
     }
 
+    if (is_protected((uintptr_t)first_lba * NXP_MSF1_BLOCK_SIZE, count * NXP_MSF1_BLOCK_SIZE)) {
+        LOG_ERR("Block %u is where pb runs: not erased", (unsigned int)first_lba);
+        return -PB_ERR_PARAM;
+    }
+
     for (size_t i = 0; i < count; i += per_sector) {
         rc = erase_sector((uintptr_t)(first_lba + i) * NXP_MSF1_BLOCK_SIZE);
 
@@ -294,7 +365,9 @@ int nxp_msf1_init(const struct nxp_msf1_config *config)
     bio_dev_t dev;
     int rc;
 
-    if (config->size == 0 || (config->size % NXP_MSF1_SECTOR_SIZE) != 0)
+    if (config->size == 0 || (config->size % NXP_MSF1_SECTOR_SIZE) != 0 ||
+        (config->protected_offset % NXP_MSF1_SECTOR_SIZE) != 0 ||
+        (config->protected_size % NXP_MSF1_SECTOR_SIZE) != 0)
         return -PB_ERR_PARAM;
 
     cfg = config;

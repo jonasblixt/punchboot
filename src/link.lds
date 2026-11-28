@@ -37,6 +37,9 @@ SECTIONS
         PROVIDE (_code_start = .);
         KEEP(*(.vectors .vectors.*))
         *(.text .text.*)
+        /* Code a driver keeps in RAM where pb runs in place
+         * (src/link_inplace.lds): here it is code like the rest */
+        *(.ramfunc .ramfunc.*)
         /* ld's stubs: ARM and Thumb interworking, the VFP11 erratum. Code,
          * empty for the cores pb builds for */
         *(.glue_7 .glue_7t .vfp11_veneer .v4_bx)
@@ -97,6 +100,10 @@ SECTIONS
         _edata = .;
         PROVIDE (_data_region_end = .);
     } > ram :data
+
+    /* Where .data is loaded: here, where it is linked. In place
+     * (src/link_inplace.lds) it isn't, and the arch's entry copies it */
+    PROVIDE (_data_load_start = LOADADDR(.data));
 
     .ro_data :
     {

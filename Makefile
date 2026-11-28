@@ -201,10 +201,11 @@ ifneq ($(or $(filter-out undefined,$(origin CONFIG_KEYSTORE) $(origin CONFIG_KEY
 $(error CONFIG_KEYSTORE and CONFIG_KEYSTORE_SLOTS are the board's VERIFY_KEY<n>_PATH and VERIFY_KEY<n>_ID since 3.0.0 (board.md 7, migration-3.0.md 13))
 endif
 # Before 3.0.0 CONFIG_EXECUTE_IN_FLASH chose src/link_flash.lds, for a flash
-# region no platform has, and the ARMv7-M copied .data from the flash. A
+# region no platform had, and the ARMv7-M copied .data from the flash. A
 # configuration with it would otherwise link for RAM, without the copy.
+# pb in place is a platform's now, PB_IN_PLACE (platform.md 5.4, D-101)
 ifneq ($(shell grep -E '^CONFIG_EXECUTE_IN_FLASH=y' $(KCONFIG_CONFIG)),)
-$(error CONFIG_EXECUTE_IN_FLASH: pb runs from RAM since 3.0.0, no platform has a flash region (F-428))
+$(error CONFIG_EXECUTE_IN_FLASH: not an option since 3.0.0; a platform that runs pb in place selects PB_IN_PLACE (F-428, D-101))
 endif
 endif
 

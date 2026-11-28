@@ -44,7 +44,7 @@ config MCXN_CREATE_IMAGE
     bool "Create pb_mcxn.bin"
     default y
     help
-        pb_mcxn.bin, what goes in the internal flash from offset 0: the
-        load stub, which the ROM starts in place and which copies pb.bin
-        to PB_ENTRY and starts it, then pb.bin (plat-mcxn.md).
+        pb_mcxn.bin, what goes in the internal flash from offset 0, where
+        the ROM starts it in place: pb.bin with the ROM's image header
+        (plat-mcxn.md).
 endmenu

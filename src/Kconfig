@@ -242,11 +242,16 @@ config STACK_SIZE_KiB
     int "Stack size (KiB)"
     default 2
 
+# A platform that runs pb in place selects it (platform.md 5.4, D-101)
+config PB_IN_PLACE
+    bool
+
 config LINK_FILE
     string "Link script"
+    default "src/link_inplace.lds" if PB_IN_PLACE
     default "src/link.lds"
     help
         pb's sections. The platform's link script, with the memory, comes
-        before it (platform.md 5.1).
+        before it (platform.md 5.1; in place, 5.4).
 
 endmenu
