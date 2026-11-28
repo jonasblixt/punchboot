@@ -89,8 +89,8 @@ int mcxn_flash_init(const unsigned char *uuid)
          * 5.4). With the ROM's remap on, this range of the map is the copy
          * that runs as well (plat-mcxn.md 2) */
         .protected_offset = PB_ENTRY - MCXN_FLASH_BASE,
-        .protected_size = (PB_SIZE + NXP_MSF1_SECTOR_SIZE - 1) / NXP_MSF1_SECTOR_SIZE *
-                          NXP_MSF1_SECTOR_SIZE,
+        .protected_size =
+            (PB_SIZE + NXP_MSF1_SECTOR_SIZE - 1) / NXP_MSF1_SECTOR_SIZE * NXP_MSF1_SECTOR_SIZE,
     };
 
     /* The flash's program and erase timing (NXP's mflash driver does the
@@ -545,11 +545,86 @@ int plat_get_boot_source(struct pb_boot_source *src)
     return PB_OK;
 }
 
-/* Nothing locked yet: the flash remap (NPX REMAP), the flash's access
- * control and the debug access come with the port's later steps
- * (plat-mcxn.md) */
+#ifdef CONFIG_PB_COPIES
+/*
+ * pb's two copies (platform.md 5.5, plat-mcxn.md 2): bank 0's is the one the
+ * ROM prefers, both being signed without a version; bank 1's runs while the
+ * remap is on. The copies' room is the remap's, (N + 1) x 32 KiB.
+ */
+int plat_pb_copies(struct plat_pb_copies *out)
+{
+    const uint32_t *running = (const uint32_t *)PB_ENTRY;
+    uint32_t remap = mmio_read_32(MCXN_NPX_REMAP);
+    uint32_t cmpa0 = 0;
+    uint32_t cfg = 0;
+    uint32_t count = 0;
+    uint32_t length;
+    size_t room;
+    size_t need =
+        ((size_t)PB_SIZE + NXP_MSF1_SECTOR_SIZE - 1) / NXP_MSF1_SECTOR_SIZE * NXP_MSF1_SECTOR_SIZE;
+    int rc;
+
+    rc = mcxn_ifr_fuse_read(&mcxn_ifr_rom_io, MCXN_FUSE_CMPA(0), &cmpa0);
+
+    if (rc == PB_OK)
+        rc = mcxn_ifr_fuse_read(&mcxn_ifr_rom_io, MCXN_FUSE_CMPA(MCXN_CMPA_FLASH_CFG), &cfg);
+
+    if (rc == PB_OK)
+        rc = mcxn_ifr_fuse_read(
+            &mcxn_ifr_rom_io, MCXN_FUSE_CFPA(MCXN_CFPA_ERR_AUTH_FAIL_COUNT), &count);
+
+    if (rc != PB_OK)
+        return rc;
+
+    room = (MCXN_CMPA_FLASH_REMAP_SIZE(cfg) + 1u) * MCXN_REMAP_BLOCK;
+    length = running[MCXN_IMAGE_LENGTH / 4];
+
+    out->preferred = MCXN_NPX_REMAP_LIM(remap) == 0;
+    /* The ROM ignores a CMPA without its header, and a FLASH_REMAP_SIZE of 0
+     * is no dual image boot */
+    out->configured = (cmpa0 >> 16) == MCXN_CMPA_HEADER && MCXN_CMPA_FLASH_REMAP_SIZE(cfg) != 0 &&
+                      room >= need;
+    out->length = (length == 0xffffffffu) ? 0 : (size_t)length;
+    out->rom_word = count;
+    return PB_OK;
+}
+
+#ifdef CONFIG_PB_TRIAL_UPDATE
+/* The other bank's copy, once: runBootloader() with its image index, 1 from
+ * bank 0 (plat-mcxn.md 2). Nothing is stopped: the ROM's boot starts over,
+ * and the watchdog runs on, so a copy that hangs is reset */
+int plat_pb_copy_start(void)
+{
+    struct plat_pb_copies f;
+    int rc = plat_pb_copies(&f);
+
+    if (rc != PB_OK)
+        return rc;
+
+    if (!f.preferred || !f.configured)
+        return -PB_ERR_STATE;
+
+    plat_wdog_kick();
+    mcxn_rom_run_bootloader(MCXN_RUN_BOOTLOADER_INDEX(1));
+    return -PB_ERR;
+}
+#endif
+#endif
+
+/*
+ * The flash remap is locked (REMAPLK, plat-mcxn.md 4.3): the next stage
+ * can't change which copy of pb is where in the map. The flash's access
+ * control and the debug access come with the port's later steps.
+ */
 int plat_lockdown(void)
 {
+    mmio_write_32(MCXN_NPX_REMAP, MCXN_NPX_REMAP_LOCK);
+
+    if (!(mmio_read_32(MCXN_NPX_REMAP) & MCXN_NPX_REMAP_REMAPLK)) {
+        LOG_ERR("The flash remap didn't lock");
+        return -PB_ERR_STATE;
+    }
+
     return PB_OK;
 }
 

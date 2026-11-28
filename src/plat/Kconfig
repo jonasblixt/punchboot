@@ -81,6 +81,7 @@ config PLAT_MCXN
     select HAVE_NXP_MSF1
     select HAVE_NXP_ELS
     select HAVE_IMX_CI_UDC
+    select PLAT_PB_COPIES
 
 config PLAT_HOST
     bool "Host (native Linux process, for testing)"
