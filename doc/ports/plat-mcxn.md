@@ -75,10 +75,55 @@ didn't yet.
 - `runBootloader()` with an image index (SRM Table 31) boots that bank's copy once, whatever the
   versions; the reset after it, a watchdog's too, is the ROM's choice again.
 
-**Not yet in the code (the MCX N port):** pb's own update on the two copies; `REMAPLK` in the
-lockdown (4.3); the copy that failed, erased or written again at the next boot. PoEtato's
-configuration has `FLASH_REMAP_SIZE` 4, for 160 KiB.
+**The two copies and the trial update** (`platform.md` 5.5, `boot.md` 2.1 and 2.2; proposed
+in D-102, a draft to review). PoEtato's configuration has `FLASH_REMAP_SIZE` 4, for 160 KiB.
 
+- **The preferred copy is bank 0's:** both copies are signed without a version.
+  `plat_pb_copies()` has `preferred` when NPX `REMAP` has the remap off (`LIM` 0); the boot
+  log's image says the same.
+- **The copies in the map:** the running one at 0, the other at 0x10_0000, whichever bank runs;
+  their room is the remap's, (N + 1) x 32 KiB. `configured` when the CMPA has its header and N
+  gives the board's room.
+- **The first erase unit** is the copy's first 8 KiB sector, and its first 4 KiB block holds the
+  vector table with the ROM's header.
+- **`length`** is the signed image's, the ROM's header's word at 0x20: its whole length with
+  the signature (SRM Table 146; `mksigned.sh`'s images, 92904 and 98888 bytes, have their file's
+  length there).
+- **`rom_word`** is the CFPA's `ERR_AUTH_FAIL_COUNT`: one higher after a trial the ROM refused.
+- **The start:** the ROM's `runBootloader()` with the other bank's image index (SRM Table 31,
+  the argument `0xEB000100`), 1 from bank 0. It boots that copy once; the reset after it is
+  the ROM's choice again. Nothing is stopped first: the ROM's boot starts over, the watchdog
+  runs on. **A copy the ROM refuses** leaves the device in the ROM's ISP on USB1 until a reset:
+  seen on board 1, more than a minute, the watchdog not resetting it. Accepted (`boot.md` 2.2):
+  the next stage's update checks the signature before it commits.
+- **The cost of a boot without the step:** while bank 0's copy fails its signature the ROM
+  counts it at every boot, a CFPA page each, until a boot that succeeds writes it back; a boot
+  that ends in command mode doesn't. A trial the ROM refuses costs one page.
+- **The lockdown** sets `REMAPLK` (4.3). It locks no flash yet, so the application can write
+  both copies in any boot: what `platform.md` 5.5 asks of the lockdown is to come, with the
+  flash's access control, which works in blocks of 32 KiB.
+- **Which copy runs, for the next stage:** NPX `REMAP`, as `preferred` above. Until the
+  lockdown locks the other copy in a boot from bank 1, the application's update reads it
+  before it begins (`boot.md` 2.1, Open (3)).
+- **The record partition** is outside the remap, at one address whichever bank runs.
+  PoEtato's is 16 KiB at 0x12_C000, the last two sectors of the 32 KiB block that holds the
+  backup of the A/B state: four slots of a 4 KiB block. That block is the application's to
+  write already, for the state, so the record opens no other block to it, and an update of
+  pb writes nothing in bank 0. The sector between the state and the record is in no
+  partition.
+- **The step's time,** PoEtato board 1, 2026-11-28, copies of 99368 bytes: 428 ms when it
+  writes the other copy. With nothing to write, 24.8 ms with the record partition erased
+  and 27.1 ms with a record and its outcome in it; the jump is then at 57.3 ms, where pb
+  in place without the copies had 28.4 ms. About 25 ms of it is the comparison, 8 MB/s
+  through bio's reads of both copies (`boot.md` 2.1, Open (2)). The request's read before
+  the load is 0.6 ms with the partition erased and 1.7 ms with a record and its outcome.
+- **A host's write** pads the image's last 4 KiB block with zeros, so after it the other
+  copy isn't erased up to that block's end. pb compares and hashes the image's length, and
+  takes the copies for equal.
+- **To verify on board 1:** whether bank 1's copy failing, with no version on either, is checked
+  and counted at every boot (a refused start and the reset after it counted two, see 7); that a
+  copy with its first 4 KiB block alone erased is no image, as one without its first sector
+  (which booted bank 1 with nothing counted, 7).
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
 | `plat_early_init()`  | Reads CMC `SRS`; the tick: CTIMER0 from FRO_12M (SCG SIRC, its output to the       |
@@ -286,11 +331,13 @@ revoked in the CFPA's `SECBOOT_FLAGS` (SRM Table 201), the same page write as 4.
 
 ### 4.3 Lockdown
 
-**Not yet in the code (the MCX N port):** `plat_lockdown()` locks nothing yet. To come: the flash
-remap (NPX `REMAP`, `REMAPLK`, SRM 24.6.1.5), the flash's access control, the debug access, and
-the CMPA and CFPA (`ffr_lock`, SRM 6.2.2.9). **Open:** `ffr_lock` holds until a power-on or
-brown-out reset, not until the next reset, so a warm reset into command mode couldn't revoke a key
-or configure (`platform.md` 4.4 has the lock until the next reset).
+`plat_lockdown()` locks the flash remap: a write of `0xXXXXC3C3` to NPX `REMAP` sets `REMAPLK`,
+sticky until a reset (SRM 24.6.1.5; `platform.md` 5.5, proposed in D-102), and the lockdown
+fails when it doesn't read back set. **Not yet in the code (the MCX N port):** the flash's
+access control, the debug access, and the CMPA and CFPA (`ffr_lock`, SRM 6.2.2.9). **Open:**
+`ffr_lock` holds until a power-on or brown-out reset, not until the next reset, so a warm reset into
+command mode couldn't revoke a key or configure (`platform.md` 4.4 has the lock until the next
+reset).
 
 ## 5. Memory
 
@@ -394,6 +441,25 @@ the ROM's secure boot with its own tool (PoEtato: `mksigned.sh`, SPSDK's `nxpima
 | `runBootloader()`'s index for one boot, also    |                                                       |
 | after a watchdog reset; pb and its stub from    |                                                       |
 | bank 1                                          |                                                       |
+| pb's two copies and the trial update (D-102 as  | PoEtato board 1, 2026-11-28, pb of the MCX N port's   |
+| revised): the step writes the other copy at the | working tree signed by `mksigned.sh`, written at 0    |
+| first boot, 99368 bytes, the rest of its room   | over SWD; both banks, the record partition, IFR0 and  |
+| erased; the lockdown's `REMAPLK` (`REMAP`       | the RAM log read back over SWD (board 1's bring-up    |
+| `0x00000001`); the other copy writable in       | record in PoEtato's repository). A copy's write 428   |
+| command mode from bank 0 alone, an erase and    | ms; the step with nothing to write 25 to 27 ms, the   |
+| `pb-stage` refused from bank 1; a write that    | jump at 57.3 ms. No CFPA page but for the refused     |
+| isn't committed written back; a trial committed | trial: `ERR_AUTH_FAIL_COUNT` 17 to 19, two pages. The |
+| in command mode (a wrong hash refused) starts   | first draft, with a stage partition, ran the same day |
+| bank 1's copy once (`REMAP` `0x04040001`),      | before it                                             |
+| which writes itself over bank 0 and records     |                                                       |
+| "kept"; a reset boots bank 0, nothing written;  |                                                       |
+| bank 0 without its header: bank 1 boots,        |                                                       |
+| nothing counted, and writes it back, and a new  |                                                       |
+| pb that waited there is kept; a copy that fails |                                                       |
+| its signature: the ROM's ISP until a J-Link     |                                                       |
+| reset, then bank 0 records `NOT_KEPT` (SW       |                                                       |
+| reset, the ROM's word 19 for 17) and writes     |                                                       |
+| itself back over bank 1                         |                                                       |
 | pb in place: it boots the installed system;     | PoEtato board 1, 2026-11-28, signed, written at 0     |
 | command mode over USB1; an erase of the slot's  | over SWD: the RAM log read at a breakpoint on the     |
 | 110 sectors and an install into it, in the      | application's entry (28.4 ms to the jump; an install  |

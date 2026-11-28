@@ -15,23 +15,23 @@
 #define INCLUDE_PLAT_MCXN_MCXN_H
 
 /* System memory map (RM Table 16), Secure aliases */
-#define MCXN_FLASH_BASE                       0x10000000 /* 2 MiB, two 1 MiB banks */
-#define MCXN_FLASH_SIZE                       0x200000
-#define MCXN_FLASH_NS_BASE                    0x00000000 /* The same flash, Non-secure */
-#define MCXN_IFR0_BANK0_BASE                  0x11000000 /* Flash bank 0 IFR 0, 32 KiB */
-#define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
-#define MCXN_ROM_API_TREE                     0x1303fc00 /* The ROM's API table (SRM 6.2.1) */
-#define MCXN_SRAM_BASE                        0x30000000 /* RAMA up */
-#define MCXN_SRAM_END                         CONFIG_MCXN_SRAM_END /* By the part's RAM (Kconfig) */
+#define MCXN_FLASH_BASE                 0x10000000 /* 2 MiB, two 1 MiB banks */
+#define MCXN_FLASH_SIZE                 0x200000
+#define MCXN_FLASH_NS_BASE              0x00000000 /* The same flash, Non-secure */
+#define MCXN_IFR0_BANK0_BASE            0x11000000 /* Flash bank 0 IFR 0, 32 KiB */
+#define MCXN_IFR1_BANK0_BASE            0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
+#define MCXN_ROM_API_TREE               0x1303fc00 /* The ROM's API table (SRM 6.2.1) */
+#define MCXN_SRAM_BASE                  0x30000000 /* RAMA up */
+#define MCXN_SRAM_END                   CONFIG_MCXN_SRAM_END /* By the part's RAM (Kconfig) */
 
 /* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
-#define MCXN_UUID                             MCXN_IFR1_BANK0_BASE
+#define MCXN_UUID                       MCXN_IFR1_BANK0_BASE
 
 /* The protected flash region in bank 0's IFR 0 (RM 8.5, SRM 9.4): the CFPA's
  * ping and pong pages and the CMPA, 512 bytes each */
-#define MCXN_CFPA_PING                        (MCXN_IFR0_BANK0_BASE + 0x0000)
-#define MCXN_CFPA_PONG                        (MCXN_IFR0_BANK0_BASE + 0x2000)
-#define MCXN_CMPA                             (MCXN_IFR0_BANK0_BASE + 0x4000)
+#define MCXN_CFPA_PING                  (MCXN_IFR0_BANK0_BASE + 0x0000)
+#define MCXN_CFPA_PONG                  (MCXN_IFR0_BANK0_BASE + 0x2000)
+#define MCXN_CMPA                       (MCXN_IFR0_BANK0_BASE + 0x4000)
 
 /*
  * The fuse index of plat_slc (platform.md 4.2, plat-mcxn.md 4.1): a word of
@@ -39,31 +39,56 @@
  * the CMPA's words 0x18 to 0x1f (0x0100_4060, SHA-256), its bytes in the
  * hash's order: a word is the hash's bytes 4n to 4n + 3, little-endian.
  */
-#define MCXN_FUSE_CMPA(w)                     (0x10000u | (w))
-#define MCXN_FUSE_CFPA(w)                     (0x20000u | (w))
-#define MCXN_FUSE_SRK(n)                      MCXN_FUSE_CMPA(0x18u + (n))
+#define MCXN_FUSE_CMPA(w)               (0x10000u | (w))
+#define MCXN_FUSE_CFPA(w)               (0x20000u | (w))
+#define MCXN_FUSE_SRK(n)                MCXN_FUSE_CMPA(0x18u + (n))
+
+/* The ROM's dual image boot (SRM 8.3.1.1.3, plat-mcxn.md 2): the CMPA's
+ * FLASH_REMAP_SIZE N, word 1 bits 4:0, swaps the two banks' first
+ * (N + 1) x 32 KiB in the map when bank 1's copy runs */
+#define MCXN_CMPA_FLASH_CFG             1
+#define MCXN_CMPA_FLASH_REMAP_SIZE(w)   ((w) & 0x1fu)
+#define MCXN_REMAP_BLOCK                0x8000u
+#define MCXN_BANK_SIZE                  0x100000u /* The other copy: bank 1's start in the map */
+/* The CFPA's ERR_AUTH_FAIL_COUNT, word 0x18 (SRM 9.4.2): one more per image
+ * the ROM refused */
+#define MCXN_CFPA_ERR_AUTH_FAIL_COUNT   0x18
+/* The ROM's image header (SRM Table 146): the length, the signature in it */
+#define MCXN_IMAGE_LENGTH               0x20
+
+/* NPX0 (SRM 24.6.1.5): REMAP's LIM is N while the remap is on. A write of
+ * 0xXXXXC3C3 sets REMAPLK, sticky until a reset */
+#define MCXN_NPX0_BASE                  0x500cc000
+#define MCXN_NPX_REMAP                  (MCXN_NPX0_BASE + 0x20)
+#define MCXN_NPX_REMAP_LIM(v)           (((v) >> 16) & 0x1fu)
+#define MCXN_NPX_REMAP_REMAPLK          (1u << 0)
+#define MCXN_NPX_REMAP_LOCK             0x0000c3c3u
+
+/* runBootloader()'s argument (SRM Table 31): enter boot, master boot from
+ * the internal flash, the dual image boot's image index in bits 11:8 */
+#define MCXN_RUN_BOOTLOADER_INDEX(n)    (0xeb000000u | ((uint32_t)(n) << 8))
 
 /* SYSCON0 */
-#define MCXN_SYSCON_BASE                      0x50000000
-#define MCXN_SYSCON_PRESETCTRLCLR(n)          (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
-#define MCXN_SYSCON_PRESETCTRL(n)             (MCXN_SYSCON_BASE + 0x100 + 4 * (n))
-#define MCXN_SYSCON_AHBCLKCTRLSET(n)          (MCXN_SYSCON_BASE + 0x220 + 4 * (n))
-#define MCXN_SYSCON_CTIMERCLKSEL(n)           (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
-#define MCXN_SYSCON_FCCLKSEL(n)               (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
-#define MCXN_SYSCON_AHBCLKDIV                 (MCXN_SYSCON_BASE + 0x380)
-#define MCXN_SYSCON_NVM_CTRL                  (MCXN_SYSCON_BASE + 0x400)
-#define MCXN_NVM_CTRL_CLR_FLASH_CACHE         (1u << 5)
-#define MCXN_SYSCON_FLEXSPICLKSEL             (MCXN_SYSCON_BASE + 0x4a8)
-#define MCXN_SYSCON_FLEXSPICLKDIV             (MCXN_SYSCON_BASE + 0x4ac)
-#define MCXN_SYSCON_LPCAC_CTRL                (MCXN_SYSCON_BASE + 0x824)
-#define MCXN_LPCAC_CTRL_CLR_LPCAC             (1u << 1)
-#define MCXN_SYSCON_WDT0CLKDIV                (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
-#define MCXN_SYSCON_CTIMERCLKDIV(n)           (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
-#define MCXN_SYSCON_FLEXCOMMCLKDIV(n)         (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
-#define MCXN_SYSCON_CLOCK_CTRL                (MCXN_SYSCON_BASE + 0xa18)
-#define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA       (1u << 6) /* clk_1m to the clock generation */
-#define MCXN_CLOCK_CTRL_CLKIN_ENA             (1u << 5)
-#define MCXN_CLOCK_CTRL_FRO12MHZ_ENA          (1u << 3) /* FRO_12M to the flash, the LPTMRs */
+#define MCXN_SYSCON_BASE                0x50000000
+#define MCXN_SYSCON_PRESETCTRLCLR(n)    (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
+#define MCXN_SYSCON_PRESETCTRL(n)       (MCXN_SYSCON_BASE + 0x100 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKCTRLSET(n)    (MCXN_SYSCON_BASE + 0x220 + 4 * (n))
+#define MCXN_SYSCON_CTIMERCLKSEL(n)     (MCXN_SYSCON_BASE + 0x26c + 4 * (n))
+#define MCXN_SYSCON_FCCLKSEL(n)         (MCXN_SYSCON_BASE + 0x2b0 + 4 * (n))
+#define MCXN_SYSCON_AHBCLKDIV           (MCXN_SYSCON_BASE + 0x380)
+#define MCXN_SYSCON_NVM_CTRL            (MCXN_SYSCON_BASE + 0x400)
+#define MCXN_NVM_CTRL_CLR_FLASH_CACHE   (1u << 5)
+#define MCXN_SYSCON_FLEXSPICLKSEL       (MCXN_SYSCON_BASE + 0x4a8)
+#define MCXN_SYSCON_FLEXSPICLKDIV       (MCXN_SYSCON_BASE + 0x4ac)
+#define MCXN_SYSCON_LPCAC_CTRL          (MCXN_SYSCON_BASE + 0x824)
+#define MCXN_LPCAC_CTRL_CLR_LPCAC       (1u << 1)
+#define MCXN_SYSCON_WDT0CLKDIV          (MCXN_SYSCON_BASE + 0x38c) /* Halted out of reset */
+#define MCXN_SYSCON_CTIMERCLKDIV(n)     (MCXN_SYSCON_BASE + 0x3d0 + 4 * (n))
+#define MCXN_SYSCON_FLEXCOMMCLKDIV(n)   (MCXN_SYSCON_BASE + 0x850 + 4 * (n))
+#define MCXN_SYSCON_CLOCK_CTRL          (MCXN_SYSCON_BASE + 0xa18)
+#define MCXN_CLOCK_CTRL_FRO1MHZ_CLK_ENA (1u << 6) /* clk_1m to the clock generation */
+#define MCXN_CLOCK_CTRL_CLKIN_ENA       (1u << 5)
+#define MCXN_CLOCK_CTRL_FRO12MHZ_ENA    (1u << 3) /* FRO_12M to the flash, the LPTMRs */
 #define MCXN_CLOCK_CTRL_CLKIN_ENA_FM_USBH_LPT (1u << 1)
 #define MCXN_SYSCON_CTIMERGLOBALSTARTEN       (MCXN_SYSCON_BASE + 0xe40)
 #define MCXN_SYSCON_DEVICE_ID0                (MCXN_SYSCON_BASE + 0xff8)
@@ -317,6 +342,13 @@ int mcxn_flash_init(const unsigned char *uuid);
 
 /** Clears the FMC's cache and the LPCAC, after a write to the flash */
 void mcxn_flash_caches_clear(void);
+
+/**
+ * The ROM's runBootloader() (SRM 6.2.3) with 'arg': with an image index it
+ * boots that bank's copy once (plat-mcxn.md 2). Doesn't return when the ROM
+ * boots.
+ */
+void mcxn_rom_run_bootloader(uint32_t arg);
 #endif
 
 #endif

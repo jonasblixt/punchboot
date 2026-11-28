@@ -16,6 +16,7 @@
  * the offsets are the ROM's.
  */
 
+#include <arch/arch.h>
 #include <pb/mmio.h>
 #include <pb/pb.h>
 #include <plat/mcxn/ifr.h>
@@ -196,6 +197,18 @@ static uint32_t read_lc_state(void)
 static uint32_t read_lc_state_dp(void)
 {
     return mmio_read_32(MCXN_SYSCON_ELS_OTP_LC_STATE_DP);
+}
+
+void mcxn_rom_run_bootloader(uint32_t arg)
+{
+    /* In RAM: the ROM reads it once it has the flash */
+    static uint32_t word;
+    void (*run)(void *) = (void (*)(void *))(uintptr_t)ROM->run_bootloader;
+
+    word = arg;
+    ARM_DSB();
+    ARM_ISB();
+    run(&word);
 }
 
 const struct mcxn_ifr_io mcxn_ifr_rom_io = {
