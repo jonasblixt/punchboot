@@ -185,6 +185,55 @@ static const struct static_part_table nor_table[] = {
     },
 };
 
+#ifdef CONFIG_PB_COPIES
+/*
+ * With --pb-copies the same, then pb's two copies and the trial update's
+ * record partition (board.md 2.11): the core sets who writes the copies,
+ * the record partition is writable
+ */
+static const struct static_part_table nor_copies_table[] = {
+    {
+        .uu = PART_nor_in_place,
+        .description = "NOR In place",
+        .first_lba = 8,
+        .size = SZ_KiB(128),
+        .flags = STATIC_PART_FLAG_IN_PLACE,
+    },
+    {
+        .uu = PART_nor_loaded,
+        .description = "NOR Loaded",
+        .size = SZ_KiB(128),
+    },
+    {
+        .uu = PART_nor_not_bootable,
+        .description = "NOR Not bootable",
+        .size = SZ_KiB(64),
+        .flags = STATIC_PART_FLAG_IN_PLACE,
+    },
+    {
+        .uu = PART_pb_copy,
+        .description = "pb",
+        .size = BOARD_PB_COPY_SIZE,
+    },
+    {
+        .uu = PART_pb_other,
+        .description = "pb other copy",
+        .size = BOARD_PB_COPY_SIZE,
+    },
+    {
+        .uu = PART_pb_record,
+        .description = "pb record",
+        .size = BOARD_PB_RECORD_SIZE,
+    },
+    {
+        .uu = NULL,
+    },
+};
+
+/* Filled in init() with --pb-copies; without it none (boot/pb_copies.h) */
+static struct boot_pb_copies host_pb_copies;
+#endif
+
 #define HOST_DT_ID 0x56f91b86 /* bpak_id("dt") */
 
 /*
@@ -353,6 +402,26 @@ static int nor_init(void)
 
     if (nor < 0)
         return nor;
+
+#ifdef CONFIG_PB_COPIES
+    if (host_opts.pb_copies) {
+        rc = static_ptbl_init_mapped(nor, BOARD_NOR_BASE, nor_copies_table);
+        (void)bio_set_flags(nor, BIO_FLAG_VISIBLE);
+
+        if (rc != PB_OK)
+            return rc;
+
+        /* The core sets the copies' WRITABLE (board.md 2.11) */
+        host_pb_copies.running = PART_pb_copy;
+        host_pb_copies.other = PART_pb_other;
+        host_pb_copies.erase_size = HOST_NOR_ERASE_SIZE;
+#ifdef CONFIG_PB_TRIAL_UPDATE
+        host_pb_copies.record = PART_pb_record;
+        host_pb_copies.record_erase_size = HOST_NOR_ERASE_SIZE;
+#endif
+        return PB_OK;
+    }
+#endif
 
     rc = static_ptbl_init_mapped(nor, BOARD_NOR_BASE, nor_table);
     /* As the core does for its table's device: a host writes the partitions */
@@ -599,6 +668,9 @@ const struct board board = {
     .boot_policy = { .ops = &host_policy_ops, .config = &boot_state_cfg },
 #ifdef CONFIG_BOOT_INSTALL
     .install = &host_install,
+#endif
+#ifdef CONFIG_PB_COPIES
+    .pb_copies = &host_pb_copies,
 #endif
     .late_init = board_late_init,
     .boot_handover = BOOT_HANDOVER_IMAGE(&boot_image),

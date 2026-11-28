@@ -274,4 +274,35 @@ extern const struct slc_ops plat_slc;
  */
 int plat_lockdown(void);
 
+/**
+ * pb's two copies (platform.md 5.5, D-102): the facts the core's step and
+ * the trial update need. With CONFIG_PB_COPIES only.
+ */
+struct plat_pb_copies {
+    bool preferred; /*!< The running copy is the one the ROM prefers */
+    bool configured; /*!< The ROM's choice is on and covers the copies' room */
+    size_t length; /*!< The running copy's bytes: the image, its header, its signature */
+    uint32_t rom_word; /*!< A word of the ROM's a trial's failure may change, or 0 */
+};
+
+/**
+ * The two copies as the platform sees them now (platform.md 5.5). Read again
+ * at each call. Valid after plat_init().
+ *
+ * @param[out] out The facts
+ *
+ * @return PB_OK, or -PB_ERR_*: no step and no trial in this boot
+ */
+int plat_pb_copies(struct plat_pb_copies *out);
+
+/**
+ * Have the ROM boot the other copy for this one boot (platform.md 5.5).
+ * With CONFIG_PB_TRIAL_UPDATE only. It leaves the hardware as plat_reset()
+ * does, and doesn't return on success.
+ *
+ * @return -PB_ERR_STATE when the running copy isn't the preferred one or the
+ *         ROM's choice isn't configured, or another -PB_ERR_*
+ */
+int plat_pb_copy_start(void);
+
 #endif // INCLUDE_PB_PLAT_H_

@@ -60,6 +60,7 @@ pb_unit_test(test_static_ptbl SOURCES
 )
 
 pb_unit_test(test_bpak)
+pb_unit_test(test_stage)
 
 pb_unit_test(test_delay SOURCES
     ${PROJECT_SOURCE_DIR}/src/delay.c

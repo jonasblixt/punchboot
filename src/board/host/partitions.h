@@ -51,4 +51,18 @@
 #define UUID_5e808588_1c7a_4755_8729_5f4256610cdb \
     (const unsigned char *)"\x5e\x80\x85\x88\x1c\x7a\x47\x55\x87\x29\x5f\x42\x56\x61\x0c\xdb"
 #define PART_nor_not_bootable UUID_5e808588_1c7a_4755_8729_5f4256610cdb
+
+/* pb's two copies and the trial update's record partition in the flash
+ * (--pb-copies, boot.md 2.1) */
+#define UUID_67ef8a26_152d_42a2_983d_af265145ec0e \
+    (const unsigned char *)"\x67\xef\x8a\x26\x15\x2d\x42\xa2\x98\x3d\xaf\x26\x51\x45\xec\x0e"
+#define PART_pb_copy UUID_67ef8a26_152d_42a2_983d_af265145ec0e
+
+#define UUID_2e1f4d09_c8ad_47bb_8317_69a39285fb9e \
+    (const unsigned char *)"\x2e\x1f\x4d\x09\xc8\xad\x47\xbb\x83\x17\x69\xa3\x92\x85\xfb\x9e"
+#define PART_pb_other UUID_2e1f4d09_c8ad_47bb_8317_69a39285fb9e
+
+#define UUID_cb04d0b3_e36e_4267_98e2_c613c20f886e \
+    (const unsigned char *)"\xcb\x04\xd0\xb3\xe3\x6e\x42\x67\x98\xe2\xc6\x13\xc2\x0f\x88\x6e"
+#define PART_pb_record UUID_cb04d0b3_e36e_4267_98e2_c613c20f886e
 #endif

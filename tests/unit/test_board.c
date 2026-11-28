@@ -190,6 +190,16 @@ static void policy_status(uuid_t part_uu)
     (void)part_uu;
 }
 
+#ifdef CONFIG_PB_COPIES
+/* pb's two copies' check (boot/pb_copies.h), its own unit's: this unit's
+ * boards name none, and pb-host tests it (test_pb_copies.py) */
+int boot_pb_copies_init(const struct boot_pb_copies *copies)
+{
+    assert_null(copies);
+    return PB_OK;
+}
+#endif
+
 #ifdef CONFIG_BOOT_INSTALL
 /* The installed source's check (boot/install.h), its own unit's: board.c
  * calls it after the policy, with the board's data. A board without one is

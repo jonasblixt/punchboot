@@ -663,6 +663,30 @@ int fn(const uint8_t *request, size_t request_size, uint8_t *response, size_t *r
 - **The core's `info`** (D-077): the platform's `plat_get_info()` (`platform.md` 3.11) as
   text, the line the boot logs and the SoC's specifics, read again at each call, ending in a
   NUL. Every build has it; no platform or board declares a command of that name.
+- **The core's `pb-stage` and `pb-stage-status`**, proposed in D-102 (a draft to review,
+  `boot.md` 2.2): in a build with `CONFIG_PB_TRIAL_UPDATE_CM` only, which needs
+  `PB_TRIAL_UPDATE`. Neither starts an image: a trial starts at the next boot, from the
+  record.
+  - `pb-stage` commits the new pb that the host wrote into pb's other copy. Before it the
+    host erases the record partition with `part erase`, then erases and writes the other
+    copy with `part erase` and `part write`; the other copy is writable only while pb runs
+    from the copy the ROM prefers (`boot.md` 2.2). The command is the shared core's
+    `pb_stage_commit()`, as the next stage calls it. The request is 36 bytes, the image's
+    length (4, little endian) and its SHA-256 (32); no response. It answers:
+    - `INVALID_ARGUMENT` for another size, or a length that doesn't fit a copy's room.
+    - `BAD_PAYLOAD` when the image in the other copy doesn't have the hash.
+    - `ERROR` when the record area isn't erased, or when pb doesn't run from the copy the
+      ROM prefers.
+    - `NOT_SUPPORTED` on a board without a record partition.
+
+    Each of them without a record written. The trial follows the host's `DEVICE_RESET`, or
+    any later boot.
+  - `pb-stage-status` reads the record partition: no request bytes; the response is 52
+    bytes, little endian: the state (0 no record, 1 a request, 2 started, 3 kept, 4 failed),
+    then the failed slot's cause, boot reason kind, raw reason and platform word (zero unless
+    failed), then the record's SHA-256 (zero without a record). The same as the shared core's
+    `pb_stage_status()`.
+  - Fixed (section 7) once released, as every named command: the names and these bytes.
 
 ### 5.7 Logs
 

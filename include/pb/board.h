@@ -21,6 +21,8 @@
  *  5. install        The installed source's slot and partitions
  *                    (CONFIG_BOOT_INSTALL), after the policy marked its
  *                    candidates bootable
+ *     pb_copies      pb's two copies and the trial update's record
+ *                    partition (CONFIG_PB_COPIES)
  *  6. late_init()    What needs the partitions
  *  7. boot_handover  The handover, and its delivery
  *
@@ -48,6 +50,7 @@
 #include <boot/handover.h>
 #include <boot/image_regions.h>
 #include <boot/install.h>
+#include <boot/pb_copies.h>
 #include <boot/policy.h>
 #include <config.h>
 #include <pb/mmu.h>
@@ -101,6 +104,12 @@ struct board {
      * Only with CONFIG_BOOT_INSTALL, which speculative mode excludes: a
      * board can't build both */
     const struct boot_install *install;
+#endif
+
+#ifdef CONFIG_PB_COPIES
+    /* pb's two copies and the trial update's record partition (board.md
+     * 2.11). Absent: none */
+    const struct boot_pb_copies *pb_copies;
 #endif
 
     int (*late_init)(void); /*!< After the partition table and the policy */

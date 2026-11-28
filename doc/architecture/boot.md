@@ -36,6 +36,10 @@ the text:
 |      | isn't bootable; never with speculative mode (3.6). Proposed on the MCX N port's branch, |                |
 |      | not part of 3.0.0                                                                       |                |
 
+Proposed on the MCX N port's branch, not reviewed: pb's two copies and its trial update over
+them (2.1, 2.2, D-102), with the open items in 2.1. Revised on 2026-11-28: a new pb is written
+into the other copy, with no stage partition between.
+
 From the final read: pb's status stays and pb's version joins pb's information (5.6, D-043); the
 flow is written for any image format, and names bpak only in 4.4 (D-044). After the review
 (D-046): the policy, the handover and the delivery are objects the board names in its data, no
@@ -94,6 +98,7 @@ boot()
   the serial download stop                       board.md 5.1, not in a boot command mode started
   the boot's preconditions                       security.md 4.5, platform.md 2.3
   board.early_boot()                             board.md 5.2
+  the trial update's request                     2.2, may start the other copy; proposed (D-102)
   collect pb's information                       5.6: what doesn't depend on the candidate
   candidate = boot_policy_next()                 3, persists its state before the load
   while there is a candidate:
@@ -102,6 +107,7 @@ boot()
       on success: leave the loop
       candidate = boot_policy_next()
   no candidate left: command mode                (A/B's speculative mode is a candidate, 3.6)
+  pb's two copies                                2.1, the other copy made equal; proposed (D-102)
   board.late_boot()                              board.md 5.3
   plat_lockdown()                                platform.md 4.4
   the jump                                       5.1
@@ -149,6 +155,384 @@ Each step's responsibilities:
   image: its DT hook (5.5).
 - **Boot time** (`principles.md` 4): the failure path may cost a candidate's load; the common path
   is one candidate.
+
+### 2.1 pb's two copies [optional, CONFIG_PB_COPIES]
+
+**Proposed in D-102, a draft to review** (the MCX N port's branch, not part of 3.0.0), with
+the trial update (2.2). Three items are open, at the end of this section: where the step is
+in the flow (1), how much the common path reads (2), and how the next stage learns which
+copy runs (3).
+
+Some SoCs have a ROM that boots pb from one of two copies. It boots the copy it prefers, and
+the other one when the preferred copy fails the ROM's check (`platform.md` 5.5; for the MCX
+N, `plat-mcxn.md` 2). This section says how pb keeps the two copies equal byte for byte, so
+that the ROM still has a copy it can boot when either one is lost. Only an update of pb
+leaves them different for a while (2.2).
+
+| Word           | Means                                                                     |
+| -------------- | ------------------------------------------------------------------------- |
+| Preferred copy | The copy the ROM tries first                                              |
+| Running copy   | The copy this boot runs. Usually the preferred one; the copy the ROM      |
+|                | doesn't prefer runs when the preferred one failed the ROM's check, and in |
+|                | a trial (2.2)                                                             |
+| Other copy     | The copy this boot doesn't run                                            |
+| Room           | The size of a copy's partition, the same for both copies                  |
+
+The board names the running copy and the other copy as partitions (`board.md` 2.11).
+
+**The step.** pb runs it in every boot in which a candidate's attempt succeeded, after the
+loop and before `late_boot()`. A boot that command mode started runs it too. With
+`PB_TRIAL_UPDATE`, a boot from the preferred copy that finds a request waiting skips the
+step: the other copy then holds a new pb that hasn't been tried yet (2.2).
+
+1. **Compare** the other copy with the running one. The comparison covers the running copy's
+   whole length, with the ROM's header and the signature; the platform gives that length
+   (`plat_pb_copies()`). When the copies are equal, nothing is copied and the step goes on
+   at 4. This is the common path.
+2. **Copy** the running copy over the other one, when they differ. The ROM's header is in
+   the first block (bio's write unit) of a copy's first erase unit. It is erased first and
+   written last, so a power cut before the last write leaves a copy without a header, which
+   is no image to the ROM (the table in 2.2). In this order:
+   1. The other copy's first erase unit is erased, on its own.
+   2. The rest of the other copy's room is erased.
+   3. The running copy's bytes are written from the second erase unit on, chunk by chunk.
+   4. The first erase unit is written, without its first block.
+   5. The first block, with the header, is written.
+
+   The first unit is written into flash that is already erased: its writes erase nothing.
+   The watchdog is kicked after each erase unit and each chunk.
+3. **Compare again.** If the other copy still differs from the running one, the step has
+   failed and ends here.
+4. **The trial's outcome**, with `PB_TRIAL_UPDATE` only: a new pb records that it is kept
+   (2.2).
+
+What holds for the step:
+
+- **pb checks no signature here.** The bytes it writes are the running copy's, which the ROM
+  verified before it started them in this boot, and pb compares what it wrote with them. The
+  ROM verifies the other copy when it boots it.
+- **A step that fails doesn't stop the boot.** Only availability rests on the other copy
+  (`security.md` 4.5, 2.5), so pb logs the failure and the boot goes on from the running
+  copy. The next boot finds the copies different and copies again.
+- **The pb that runs writes itself over the other copy,** so the one step does three jobs:
+  - It keeps a new pb. After a trial that went well the new pb runs, and writes itself over
+    the old one (2.2).
+  - It restores the old pb. After a trial that failed the old pb runs again, and writes
+    itself back over the new one (2.2).
+  - It repairs a damaged copy. The copy that still boots runs, and writes itself over the
+    damaged one.
+
+  Each time, what is written is a pb that the ROM verified, and that loaded and verified a
+  system in this boot (Open (1)).
+- **A boot in which no candidate succeeds writes nothing.** pb ends in command mode, and both
+  copies stay as they are until a later boot succeeds. While the preferred copy fails the
+  ROM's check, each of those boots may cost something; the port's document says what (the
+  MCX N: a page of the ROM's configuration per boot).
+- **Nothing writes the running copy,** pb neither (`platform.md` 5.4). The core clears its
+  partition's `WRITABLE` (`board.md` 2.11), so command mode refuses a write or an erase of
+  it, and the lockdown keeps it from the next stage where the storage's access control can
+  (`platform.md` 5.5). A copy that the ROM verified is therefore always left.
+- **Without the trial update only pb writes the other copy.** The core clears its
+  partition's `WRITABLE` too, and the lockdown keeps it from the next stage. A new pb comes
+  the factory's way: it is written into the preferred copy (on the MCX N over SWD or
+  through the ROM's ISP), and the step copies it into the other one.
+- **With the trial update a host and the next stage write the other copy too,** and only
+  while the preferred copy runs (2.2).
+- **The copies have no version.** Both are signed without one, so the ROM always prefers the
+  same copy (on the MCX N, bank 0's). This is no rollback protection for pb itself, which is
+  still to come (`security.md` 5).
+- **Boot time** (`principles.md` 4): on the common path the step reads the other copy once
+  and writes nothing (Open (2)). Only the boot after an update, or after a copy was lost,
+  writes.
+
+The code is `src/boot/pb_copies.c`. It is tested on pb-host
+(`tests/integration/test_pb_copies.py`) and on PoEtato board 1 (`plat-mcxn.md` 7).
+
+**Open,** for the review to decide:
+
+1. **Where the step is in the flow.** Proposed: after a candidate's attempt succeeded, so
+   that a new pb is kept only once it has loaded and verified a system (2.2). The alternative
+   is early in the boot, before the policy. Then every new pb that starts is kept, also one
+   whose storage, verification or policy doesn't work.
+2. **How much the common path reads.** Proposed: the whole other copy in every boot. On
+   PoEtato board 1 that is about 25 ms for copies of 99 KB, which puts the jump at 57 ms
+   where it was at 28 ms without the copies (`plat-mcxn.md` 2). The alternative is to
+   compare the signature's bytes alone. That is cheaper, but it doesn't see damage elsewhere
+   in the copy: the fallback would be lost, and nothing would report it.
+3. **How the next stage learns which copy runs.** It may write the other copy only while
+   the preferred copy runs (2.2). Where the storage's access control can lock the other
+   copy, the lockdown enforces that, and the next stage needs to know nothing. Where it
+   can't, the next stage has to check before it writes. Proposed: by the port's means (the
+   MCX N: the remap's register, `plat-mcxn.md` 2). The alternative is an entry in pb's
+   information (5.6), which every handover then carries.
+
+### 2.2 The trial update [optional, CONFIG_PB_TRIAL_UPDATE]
+
+**Proposed in D-102, a draft to review,** with 2.1, which it needs (`PB_TRIAL_UPDATE` depends
+on `PB_COPIES`). Revised on 2026-11-28: the new pb is written into the other copy, and the
+first draft's stage partition is gone.
+
+The trial update replaces pb with a new pb, and keeps the new one only when it has loaded
+and verified a system. In short:
+
+- **Write.** A new pb is written into the other copy, by the next stage's update or by a
+  host in command mode, and committed with a record in a small partition of its own.
+- **Try.** At the next boot the old pb checks the new pb's hash, and has the ROM start it
+  once.
+- **Keep.** The new pb loads and verifies a system. Its 2.1 step then writes the new pb over
+  the old one.
+- **Or restore.** A new pb that doesn't come that far isn't kept. The next boot runs the old
+  pb again, and its 2.1 step writes the old pb back over the new one.
+
+The record partition also holds how far the trial came, so that whoever wrote the new pb
+learns the outcome.
+
+| Word             | Means                                                                    |
+| ---------------- | ------------------------------------------------------------------------ |
+| Writer           | Whoever writes the new pb: the next stage's update, or a host in command |
+|                  | mode                                                                     |
+| Record partition | A small partition outside both copies. It holds the record area: the     |
+|                  | record and the progress slots                                            |
+| Record           | What the writer writes last: the new pb's length and its hash            |
+| Progress slots   | Three marks that pb writes: "started", "kept" and "failed"               |
+| Old pb, new pb   | The pb before the update, and the image the record describes             |
+| Second copy      | The copy the ROM doesn't prefer. It is the other copy while the          |
+|                  | preferred copy runs                                                      |
+| Request          | A valid record with no progress slot written, while the running copy     |
+|                  | isn't the record's image. pb takes it only from the preferred copy       |
+| Trial            | The one start of the new pb that a request gets                          |
+
+**The image** is the new pb as the ROM boots it, from the start of the other copy. Nothing is
+added to it and nothing signs it again, so an image that was signed once, in the signing
+environment, is written as it is.
+
+**The record partition** is a partition that the board names, on any device it sets up as
+writable (`board.md` 2.11). A host and the next stage can write it, and it isn't bootable. It
+holds the record area: four slots of S bytes each. S is the partition's block (bio's write
+unit), and at least 256. The area is whole erase units, the last ones of the partition.
+
+- Slot 0 is **the record**. The writer writes it, once.
+- Slots 1 to 3 are **the progress slots**. pb writes each of them once.
+
+Nothing else writes a slot, so each slot is written by one write into erased flash, and never
+a second time. A flash with ECC needs that.
+
+A slot's fields are at its start. Integers are little endian. The last field is a CRC32
+over the slot's bytes before it, the same CRC32 as the A/B state's (3.7):
+
+| Slot          | Offset | Bytes | Field                                                         |
+| ------------- | ------ | ----- | ------------------------------------------------------------- |
+| 0, the record | 0      | 4     | `PBSR`                                                        |
+|               | 4      | 2     | The record's version: 1                                       |
+|               | 6      | 2     | The format: 0, one image as the ROM boots it                  |
+|               | 8      | 4     | The image's offset in the copy: 0                             |
+|               | 12     | 4     | The image's length in bytes                                   |
+|               | 16     | 32    | The image's SHA-256                                           |
+|               | 48     | 204   | Zero                                                          |
+|               | 252    | 4     | CRC32 of bytes 0 to 251                                       |
+| 1, started    | 0      | 4     | `PBTS`                                                        |
+|               | 4      | 4     | The platform's word at the start (`platform.md` 5.5)          |
+|               | 8      | 4     | CRC32 of bytes 0 to 7                                         |
+| 2, kept       | 0      | 4     | `PBTK`                                                        |
+|               | 4      | 4     | CRC32 of bytes 0 to 3                                         |
+| 3, failed     | 0      | 4     | `PBTF`                                                        |
+|               | 4      | 4     | The cause (below)                                             |
+|               | 8      | 4     | This boot's reason: `enum pb_boot_reason_kind` (`platform.md` |
+|               |        |       | 3.4)                                                          |
+|               | 12     | 4     | This boot's reason as the platform read it (its `raw`)        |
+|               | 16     | 4     | The platform's word now                                       |
+|               | 20     | 4     | CRC32 of bytes 0 to 19                                        |
+
+- **A record is valid** when all of this holds: its magic, version 1, a format that pb knows,
+  its CRC, and an image that is inside a copy's room. Anything else is no record, and pb
+  starts nothing.
+- **A copy is the record's image** when the record's length is the copy's and the copy's
+  bytes have the record's SHA-256.
+- **A progress slot counts as written** when any of its first 256 bytes isn't erased. That
+  includes a slot whose write was cut short: a torn "started" still keeps pb from starting
+  the trial again. A slot's fields are used only when its CRC holds.
+- **The format field** leaves room for other ways to describe the payload later. A record
+  with a format that pb doesn't know is no record.
+
+**The other copy is written only while the preferred copy runs.** The other copy is then the
+second one, which the ROM boots only when the preferred copy fails its check, or when pb
+starts it for a trial. In a boot from the second copy, a trial's or one after the ROM fell
+back, the other copy is the preferred one. A new pb written there would be the ROM's first
+choice with no trial, and one that passes the ROM's check and then hangs would be started
+again after every reset. Three things keep a writer from it:
+
+- **In command mode,** the core sets the other copy's `WRITABLE` only while the preferred
+  copy runs (`board.md` 2.11), and the commit refuses otherwise.
+- **For the next stage,** the lockdown leaves the other copy writable only while the
+  preferred copy runs, where the storage's access control can (`platform.md` 5.5).
+- **Where it can't,** the next stage's update checks which copy runs before it begins (2.1,
+  Open (3)).
+
+**Writing a new pb** is the same three steps for every writer. Steps 1 and 3 are the shared
+core's `pb_stage_begin()` and `pb_stage_commit()` (3.7):
+
+1. **Begin**: the record partition is erased, and after it the other copy's room, from its
+   start.
+2. **The image** is written from the other copy's start, in any order and chunk size.
+3. **Commit**, with the image's length and the release's SHA-256. The image is read back from
+   the other copy and hashed, and its length is checked against a copy's room. The record is
+   written into slot 0 only when the hash is the release's and the length fits.
+
+   The hash to expect comes with the release, beside the signed image. A hash that the
+   writer made from what it received wouldn't do: it would confirm a corrupted download.
+
+The begin erases the record before it touches the copy, so a record never describes a copy
+that was written after it. A power cut while a new pb is written leaves no request: in step
+1 or 2 it leaves no valid record, and in step 3 at most a record whose CRC fails. The next
+boot's 2.1 step then takes the other copy for damaged and writes the old pb back over it.
+A download therefore doesn't span a boot: after a reset the writer begins again.
+
+The writers:
+
+- **The next stage** uses the shared core, with its own flash access and SHA-256
+  (`updates.md`). How it downloads and authenticates the image is for it to decide.
+- **A host in command mode** erases the record partition with `part erase`, then erases and
+  writes the other copy with `part erase` and `part write`. It then sends the core's named
+  command `pb-stage` with the length and the hash, and the device commits
+  (`command-mode.md` 5.6). The host's tools don't hold the record's layout.
+
+**The request.** pb reads the record and the progress slots after `early_boot()`, in every
+boot that command mode didn't start. A boot that `early_boot()` stops doesn't come this far,
+and starts nothing. What pb does next depends on what it found, the first row that fits:
+
+| The record partition and the copies    | pb                                               |
+| -------------------------------------- | ------------------------------------------------ |
+| No valid record, or "kept" or "failed" | Does nothing                                     |
+| is written                             |                                                  |
+| The running copy is the record's       | Does nothing here. 2.1's step writes "kept"      |
+| image: the new pb runs                 | (below)                                          |
+| "Started" is written: the new pb was   | Takes the trial for failed: writes "failed" with |
+| started, and the old pb runs again     | `NOT_KEPT` and this boot's reason. 2.1's step    |
+|                                        | then writes the running copy back over the other |
+|                                        | one                                              |
+| No progress slot is written: a request | Running from the preferred copy                  |
+|                                        | (`plat_pb_copies()`): starts the trial (below).  |
+|                                        | Running from the second copy: leaves the request |
+|                                        | for a later boot. 2.1's step repairs the         |
+|                                        | preferred copy first                             |
+
+**The trial** is three steps of the old pb, which runs from the preferred copy. A step that
+fails ends the trial, and the boot goes on with the old pb:
+
+1. **The other copy's image is hashed** and the hash compared with the record's. When they
+   differ, pb writes "failed" with `IMAGE`, and 2.1's step writes the old pb back over the
+   other copy later in the boot. A copy that changed after its commit is never started.
+2. **"Started" is written,** with the platform's word.
+3. **The other copy is started:** `plat_pb_copy_start()` has the ROM boot it once
+   (`platform.md` 5.5). The call doesn't return. If it does, pb writes "failed" with `START`.
+
+**The new pb keeps itself.** It boots from the second copy, and goes through the flow as any
+pb does. When a candidate's attempt has succeeded, its 2.1 step runs:
+
+- Steps 1 to 3 find that the other copy, which in this boot is the old pb, differs from the
+  running one. They write the new pb over it.
+- Step 4 finds a valid record with no outcome, the running copy the record's image, and both
+  copies equal. It writes **"kept"**.
+
+Step 4 doesn't ask for "started". A new pb that the ROM fell back to before its trial,
+because the preferred copy was lost, is kept the same way. A power cut between the copy and
+"kept" does no harm: the next boot's step 4 finds the same, and writes "kept" then.
+
+The causes in "failed":
+
+| Cause | Name       | The trial stopped                                                        |
+| ----- | ---------- | ------------------------------------------------------------------------ |
+| 1     | `IMAGE`    | Before the start: the other copy's image doesn't have the record's hash  |
+| 2     | `START`    | Before the start: the platform didn't start the other copy               |
+| 3     | `NOT_KEPT` | After the start: the new pb started, and the old pb runs again. The slot |
+|       |            | says how, with this boot's reason, and with the platform's word now,     |
+|       |            | to compare with the one in "started": a watchdog (the new pb hung), a    |
+|       |            | fault, a power cut, a reset, or the ROM's refusal (the port's document   |
+|       |            | says what its word counts)                                               |
+
+What a reset or a power cut leaves, by where it stopped the update. P is the old pb and N
+the new one:
+
+| Stopped                         | Preferred copy  | Second copy | The next boot runs               |
+| ------------------------------- | --------------- | ----------- | -------------------------------- |
+| With no update under way        | P               | P           | P. Nothing is written            |
+| While N is written, before its  | P               | Torn        | P. There is no request, and its  |
+| record                          |                 |             | step writes P back over the      |
+|                                 |                 |             | second copy                      |
+| After the record, before        | P               | N           | P. The request is still there,   |
+| "started"                       |                 |             | and the trial starts             |
+| After the record, with the      | Lost            | N           | N, from the second copy, with no |
+| preferred copy lost before the  |                 |             | trial. Its step writes N over    |
+| trial                           |                 |             | the preferred copy, and "kept"   |
+| After "started" and before N's  | P               | N           | P. It writes "failed" with       |
+| step: N was refused by the ROM, |                 |             | `NOT_KEPT`, and its step writes  |
+| hung, was reset or ended in     |                 |             | P back over N. When the MCX N's  |
+| command mode                    |                 |             | ROM refused N, that boot comes   |
+|                                 |                 |             | only after a reset               |
+| In N's step, with the first     | Not an image    | N           | N, from the second copy. Its     |
+| unit erased and the rest not    |                 |             | step copies again                |
+| written                         |                 |             |                                  |
+| In N's step, with the first     | Fails the ROM's | N           | N, after the ROM's failed check. |
+| unit written in part            | check           |             | Its step copies again            |
+| After N's step, before "kept"   | N               | N           | N. Its step writes "kept"        |
+| After "kept"                    | N               | N           | N. Nothing is written            |
+
+What holds for the trial update:
+
+- **A request starts at most one trial.** "Started" is written before the other copy is
+  started, so whatever follows, pb doesn't start the same record again. Another trial needs
+  a new begin.
+- **pb never erases the record partition.** The writer reads the outcome, with
+  `pb_stage_status()` or from a host with `pb-stage-status`, and erases the partition when
+  it begins the next update.
+- **A new pb is kept only when it has booted a system.** A new pb that hangs, resets, is
+  refused by the ROM or ends in command mode before its 2.1 step leaves the old pb in the
+  preferred copy, and the old pb writes itself back. A new pb that boots a system and fails
+  later, in its command mode or in a handover, is in both copies by then. The ROM has no
+  trial boot, so there is no way back from that but another update (`security.md` 5).
+- **The fallback is away during an update.** From the writer's begin until the trial's
+  outcome, the second copy isn't the old pb: it is erased, written in part, or the new pb
+  before its trial. If the preferred copy is lost in that time, the ROM has nothing to fall
+  back to, or only the new pb with no trial. Nothing writes the preferred copy in that time
+  (2.1), and the time is the writer's to keep short. Accepted in D-102, for a copy's room of
+  flash and no copy at the trial.
+- **Whoever can write the other copy and the record partition can request a trial:** an
+  authenticated host, or the next stage. What a request can do is limited:
+  - Only a pb that the ROM verifies runs.
+  - A bad pb costs what the ROM counts for it (the MCX N: CFPA updates), once per record. A
+    compromised next stage can already cost such updates, with watchdog resets.
+  - An older pb that the ROM verifies is taken. That is a known limit (`security.md` 5).
+  - No trial is skipped while the other copy is locked in a boot from the second copy
+    (above). Where the storage can't lock it, a compromised next stage can write the
+    preferred copy in such a boot, and the ROM then starts that pb with no trial.
+- **pb checks no signature of the new pb** (decided 2026-11-28, D-102). An image with its
+  record's hash is started, also when the ROM will refuse its signature: another key, or a
+  build for another configuration. On the MCX N the ROM then waits in its ISP until a reset,
+  and pb's watchdog doesn't give one (found on PoEtato board 1, `plat-mcxn.md` 2). What
+  answers that:
+  - The next stage's update checks the image as the ROM will, before it commits
+    (`updates.md` 7).
+  - A host in command mode is authenticated, and its mistake is accepted.
+- **Boot time:**
+  - The common path reads the record area: the record, and the first bytes of each
+    progress slot.
+  - A boot with a valid record and no outcome hashes the running copy.
+  - A boot with a request also hashes the other copy's image, and writes one slot.
+
+The code: the record is in the shared core (`src/lib/stage.c`, `pb/stage.h`), which is also
+built into libpbstate. The request, the trial and the commands are in
+`src/boot/pb_copies.c`. The tests:
+
+- On pb-host (`tests/integration/test_pb_copies.py`), with the tests as the ROM:
+  - The request table's rows, the causes, and a write and a commit refused in a boot from
+    the second copy.
+  - A power cut at every flash operation of the boot with the request and of the new pb's
+    boot.
+  - A write that stopped before its commit, at four places, written back at the next boot.
+- The record's bytes and the begin's order (`tests/unit/test_stage.c`).
+- On PoEtato board 1 (`plat-mcxn.md` 7): a trial kept, a trial the ROM refused, a write
+  that wasn't committed, a write and a commit refused from the second copy, and a new pb
+  kept after the ROM fell back to it.
 
 ## 3. Boot source policies
 
@@ -297,7 +681,10 @@ extension takes a field from `rz[]`, where zero means today's behaviour. The fou
 (`board_regs[]`) are the board's, and part of the format. `pbstate` is the OS's side
 and isn't Linux specific. **Not yet in the code (roadmap)**: one
 freestanding core shared by pb and `pbstate` (Linux, Zephyr, bare metal; the simple target's copy
-goes), the other policies in `pbstate`.
+goes), the other policies in `pbstate`. Proposed in D-102: the same core writes and reads the
+trial update's record (2.2), `pb_stage_begin()`, `pb_stage_commit()` and `pb_stage_status()`, on
+the flash access and the SHA-256 its user gives it, so that pb and the next stage have one
+implementation of the record.
 
 ## 4. Load and verify
 
@@ -768,6 +1155,8 @@ then keeps them equal to the parts', and pb passes its values anyway.
 Like the wire (D-008, `compatibility.md`):
 
 - The A/B state's format and meaning (3.7), which `pbstate` and the OS write.
+- The trial update's record and progress slots (2.2), and the meaning of their causes, which
+  the next stage writes and reads (proposed in D-102).
 - The `/chosen` properties, their encoding and their meaning (5.6, the README's table): only added
   to. The same for the status' strings and bits.
 - `boot activate` and `boot status` as the wire has them (3.4, 3.5).
@@ -786,6 +1175,15 @@ Like the wire (D-008, `compatibility.md`):
 - [ ] An installed candidate is verified on its source before the execution slot is written, and
       in place after it; the whole slot is erased, the header's erase unit first, and the header
       written last without an erase; a torn slot reads without a fault (4.5).
+- [ ] With two copies of pb (2.1, proposed in D-102): the other copy is compared every boot
+      after a candidate succeeded, and written from the running one, its first unit erased
+      first and written last; a failure boots; nothing writes the running copy, and without
+      the trial update only pb writes the other one.
+- [ ] The trial update (2.2): the other copy is writable only while the preferred copy runs;
+      a request starts at most one trial, "started" written before the start; only from the
+      preferred copy; the other copy's image hashed before it is started; the step leaves a
+      request that waits alone; pb writes only erased progress slots and never erases the
+      record partition.
 - [ ] The flow names no image format: what it reads from an image is in 4.4's table.
 - [ ] Placement is the allow list of 4.3, also for what a handover grows or writes.
 - [ ] A handover is an entry, four arguments and what it wrote; it reads pb's information, not the

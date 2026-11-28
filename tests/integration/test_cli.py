@@ -77,10 +77,12 @@ def test_command_list(device: Device) -> None:
     result = punchboot_cli(device, "cmd", "list")
 
     assert result.returncode == 0, result.stderr
+    # The names in a column as wide as the longest, pb-stage-status (D-102)
     lines = result.stdout.splitlines()
-    assert "test-command    Echoes its request" in lines
-    assert "test-command2   Fails with -128" in lines
-    assert any(line.startswith("test-boot-stop  Stops the next boot") for line in lines)
+    assert "test-command     Echoes its request" in lines
+    assert "test-command2    Fails with -128" in lines
+    assert any(line.startswith("test-boot-stop   Stops the next boot") for line in lines)
+    assert any(line.startswith("pb-stage-status  pb's trial update") for line in lines)
 
 
 def test_command_runs_by_name(device: Device) -> None:
@@ -189,6 +191,8 @@ def test_command_names_complete(device: Device) -> None:
         "test-command",
         "test-command2",
         "test-boot-stop",
+        "pb-stage",
+        "pb-stage-status",
     }
     assert set(_complete(device, socket, "cmd test-c")) == {"test-command", "test-command2"}
     assert _complete(device, socket, "cmd l") == ["list"]

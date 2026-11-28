@@ -26,6 +26,10 @@ enum {
     OPT_BOOT_SOURCE,
     OPT_INSTALL,
     OPT_NOR_CUT,
+    OPT_PB_COPIES,
+    OPT_PB_OTHER,
+    OPT_PB_NOT_CONFIGURED,
+    OPT_ROM_WORD,
 };
 
 /* --boot-source: what the ROM would have loaded pb from */
@@ -79,6 +83,12 @@ static void usage(const char *name)
            "      --install            Install systems A and B into the flash's\n"
            "                           execution slot (with --nor, CONFIG_BOOT_INSTALL)\n"
            "      --nor-cut N          Cut the power at the flash's N:th erase or write\n"
+           "      --pb-copies          pb's two copies and the trial update's record\n"
+           "                           partition in the flash (with --nor,\n"
+           "                           CONFIG_PB_COPIES)\n"
+           "      --pb-other           pb runs from its other copy, not the preferred one\n"
+           "      --pb-not-configured  The ROM's choice of copies isn't configured\n"
+           "      --rom-word N         The ROM's word plat_pb_copies() reports\n"
            "  -h, --help               Show this help\n",
            name);
 }
@@ -111,6 +121,10 @@ int main(int argc, char **argv)
         { "boot-source", required_argument, NULL, OPT_BOOT_SOURCE },
         { "install", no_argument, NULL, OPT_INSTALL },
         { "nor-cut", required_argument, NULL, OPT_NOR_CUT },
+        { "pb-copies", no_argument, NULL, OPT_PB_COPIES },
+        { "pb-other", no_argument, NULL, OPT_PB_OTHER },
+        { "pb-not-configured", no_argument, NULL, OPT_PB_NOT_CONFIGURED },
+        { "rom-word", required_argument, NULL, OPT_ROM_WORD },
         { "help", no_argument, NULL, 'h' },
         { NULL, 0, NULL, 0 },
     };
@@ -164,6 +178,27 @@ int main(int argc, char **argv)
             }
 
             host_nor_set_cut(n);
+            break;
+        }
+        case OPT_PB_COPIES:
+            host_opts.pb_copies = true;
+            break;
+        case OPT_PB_OTHER:
+            host_opts.pb_other = true;
+            break;
+        case OPT_PB_NOT_CONFIGURED:
+            host_opts.pb_not_configured = true;
+            break;
+        case OPT_ROM_WORD: {
+            char *end;
+            unsigned long n = strtoul(optarg, &end, 0);
+
+            if (*optarg == '\0' || *end != '\0') {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+
+            host_opts.rom_word = (uint32_t)n;
             break;
         }
         case 'h':

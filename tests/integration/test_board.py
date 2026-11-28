@@ -46,11 +46,19 @@ PB_RESULT_INVALID_ARGUMENT = 5
 
 def test_command_list(device: Device) -> None:
     # command-mode.md 5.6: the host board's named commands, with the ids it
-    # answered before 3.0.0, and the core's 'info' (D-077)
+    # answered before 3.0.0, the core's 'info' (D-077), and the two of the
+    # trial update, D-102
     with device.session() as s:
         commands = s.command_list()
 
-    assert {c.name for c in commands} == {"info", "test-command", "test-command2", "test-boot-stop"}
+    assert {c.name for c in commands} == {
+        "info",
+        "test-command",
+        "test-command2",
+        "test-boot-stop",
+        "pb-stage",
+        "pb-stage-status",
+    }
     ids = {c.name: c.id for c in commands}
     assert ids["test-command"] == TEST_COMMAND
     assert ids["test-command2"] == 0xDFA7C4AD

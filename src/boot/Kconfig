@@ -79,6 +79,55 @@ config BOOT_INSTALL_CHUNK_kB
         at a time. A multiple of the source's and the slot's blocks. Two
         chunks are in pb's buffers (PB_BUFFERS_SIZE holds them).
 
+comment "pb's own copies"
+
+config PLAT_PB_COPIES
+    bool
+    help
+        Selected by a platform whose ROM boots one of two copies of pb
+        (platform.md 5.5): plat_pb_copies() and plat_pb_copy_start().
+
+config PB_COPIES
+    bool "pb's two copies"
+    depends on PLAT_PB_COPIES
+    help
+        For a board whose configuration turns the ROM's choice of two
+        copies on (boot.md 2.1, D-102). The board names the copies
+        (the board's 'pb_copies', boot/pb_copies.h). In every boot that
+        succeeds, after the candidate and before late_boot(), the copy
+        that doesn't run is compared with the one that runs and written
+        from it when they differ.
+
+config PB_COPIES_CHUNK_kB
+    int "pb's copies' chunk size (KiB)"
+    depends on PB_COPIES
+    range 4 64
+    default 8
+    help
+        How much the comparison and a copy's write read at a time, with a
+        kick of the watchdog after each chunk. A multiple of the copies'
+        blocks. Two chunks are in pb's buffers (PB_BUFFERS_SIZE holds
+        them).
+
+config PB_TRIAL_UPDATE
+    bool "The trial update"
+    depends on PB_COPIES
+    help
+        A new pb is written into pb's other copy, by the next stage or a
+        host, and committed with a record in a partition the board names
+        (boot.md 2.2, D-102). At the next boot pb checks its hash and has
+        the ROM start it once; the new pb keeps itself when it has booted
+        a system, or the old one writes itself back. The record partition
+        holds the outcome.
+
+config PB_TRIAL_UPDATE_CM
+    bool "The trial update's commands"
+    depends on PB_TRIAL_UPDATE && CM
+    help
+        Command mode's pb-stage, which commits a new pb the host wrote
+        into pb's other copy, and pb-stage-status, which reads the
+        outcome (command-mode.md 5.6).
+
 comment "Handover: what the next stage gets"
 
 config BOOT_DTB
