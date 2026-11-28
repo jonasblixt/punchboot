@@ -42,4 +42,14 @@ if DRIVERS_CRYPTO_MBEDTLS
 source "src/drivers/crypto/mbedtls/Kconfig"
 endif
 
+config DRIVERS_CRYPTO_MD5
+    bool "MD5 (software)"
+    depends on !MBEDTLS_MD_MD5 && !DRIVERS_IMX_CAAM
+    help
+        MD5 alone, in software, for the device's UUID (crypto.md 5). For
+        a build whose engine has no MD5 and that needs nothing else of
+        Mbed TLS, such as one with NXP's ELS and keys on P-256 only. Not
+        with a backend that has MD5 already: an algorithm has one
+        backend (crypto.md 2).
+
 endmenu

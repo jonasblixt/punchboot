@@ -68,9 +68,14 @@ with the algorithms it has (`alg_bits`).
 - **The engine is the platform's, the software the core's** (D-086). A SoC's crypto engine is
   set up in `plat_init()`, behind its Kconfig option (`platform.md` 2.2). A software backend is
   no part of a SoC: the core sets it up in `main()` right after `plat_init()`, behind its
-  driver's option (`CONFIG_DRIVERS_CRYPTO_MBEDTLS`), the same on every platform, and records
-  whether it came up (`crypto_sw_init()`, `crypto_sw_state()`). The board's defconfig says
-  which backends the build has.
+  driver's option, the same on every platform, and records whether it came up
+  (`crypto_sw_init()`, `crypto_sw_state()`). The board's defconfig says which backends the
+  build has.
+- **The software backends are two.** Mbed TLS (`CONFIG_DRIVERS_CRYPTO_MBEDTLS`) has the
+  hashes and the curves its options turn on. pb's own MD5 (`CONFIG_DRIVERS_CRYPTO_MD5`,
+  `src/drivers/crypto/md5.c`) has MD5 and nothing else: it is for a build whose engine has no
+  MD5 and that needs nothing more of Mbed TLS, which then leaves the build. With both in a
+  build, one that fails is the state, whatever the other did.
 - **A backend that failed isn't registered.** One whose set-up fails after it registered its
   hashes takes them back with `hash_remove_ops()`, which ends a hash it had open. An algorithm
   no backend has is `-PB_ERR_NOT_SUPPORTED` from `hash_init()` and `dsa_verify()`, and a check
@@ -81,8 +86,8 @@ with the algorithms it has (`alg_bits`).
   (D-071). The hashes and the signatures are registered apart, so an engine can give the
   accelerated hashes while a software backend verifies the signatures, or the other way
   round. A backend's options say which of its algorithms it registers. No build in the tree
-  has two backends; PoEtato's, out of the tree, has ELS for the hashes and P-256, and Mbed
-  TLS for MD5; its keys are P-256 only. A software backend's verification takes the digest's
+  has two backends; PoEtato's, out of the tree, has ELS for the hashes and P-256, and pb's
+  own MD5; its keys are P-256 only. A software backend's verification takes the digest's
   algorithm whichever backend hashed it (a PoEtato board found the Mbed TLS backend refusing
   digests whose hash it didn't register itself).
 - **No fallback at run time**: an algorithm has one backend, chosen by the build. A fallback
@@ -332,6 +337,11 @@ unaligned starts) and the verdict's cases on the three curves, P-256 on ELS. **N
 | isn't registered                  |                        |                      |                   |         |
 | Known answer tests                | yes (the suite)        | yes (the suite)      | board 1 only:     |         |
 |                                   |                        |                      | no model          |         |
+
+pb's own MD5 (`src/drivers/crypto/md5.c`) is a hash alone, written from RFC 1321: no
+signatures, no asynchronous update and no wait. `test_md5` checks it against the RFC's test
+suite and against Mbed TLS's MD5 at every length and split. On PoEtato board 1 (2026-11-29)
+the device's UUID reads the same with it as with Mbed TLS's MD5.
 
 The core:
 

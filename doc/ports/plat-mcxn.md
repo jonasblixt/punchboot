@@ -184,9 +184,11 @@ the detectors again, at the overdrive voltage and characterised, is for later.
   Secure state, `MCXN_FLASH_NS_BASE` (0) for a Non-secure one.
 - **Crypto engine** (`DRIVERS_NXP_ELS`): ELS (S50) at 0x5005_4000, `plat_init()` sets it up
   (`crypto.md` 2): SHA-256, -384 and -512 with its HASH command, ECDSA on P-256 with ECVFY, the
-  key from memory (`drivers/crypto/nxp_els.h`). Mbed TLS keeps MD5 and the curves ELS hasn't: a
-  board turns off what ELS has (`MBEDTLS_MD_SHA*`, `MBEDTLS_ECDSA_P256`), or Mbed TLS's ECDSA
-  altogether with keys on P-256 only (PoEtato). The ROM leaves ELS
+  key from memory (`drivers/crypto/nxp_els.h`). ELS has no MD5, which the device's UUID needs.
+  A board with keys on P-256 only takes pb's own MD5 for it (`DRIVERS_CRYPTO_MD5`, PoEtato)
+  and has no Mbed TLS: 18.7 KiB less of pb in RAM with PoEtato's configuration, 16 KiB of it
+  Mbed TLS's heap. A board with keys on the other curves keeps Mbed TLS for them and for MD5,
+  and turns off what ELS has (`MBEDTLS_MD_SHA*`, `MBEDTLS_ECDSA_P256`). The ROM leaves ELS
   disabled; enabling it keeps its keystore, the ROM's die keys (SRM 9.9), and the driver never
   resets it. ELS's DMA reads the internal flash, so an image in place is hashed where it is.
   An engine that fails is pb's status, `crypto engine failed`, and no boot; not a reset. On
