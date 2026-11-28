@@ -57,6 +57,11 @@ struct nxp_msf1_config {
      *  a program and before the flash is read again (RM 4.6.1.2). The
      *  platform's; NULL: there is nothing */
     void (*caches_clear)(void);
+    /** A range no write and no erase is taken for, from 'protected_offset'
+     *  in the flash, whole sectors: where pb runs in place, pb itself
+     *  (platform.md 5.4). 0 bytes: none */
+    uintptr_t protected_offset;
+    size_t protected_size;
 };
 
 /**

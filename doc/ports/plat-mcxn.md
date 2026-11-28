@@ -25,35 +25,38 @@ selects it.
 
 ## 2. Lifecycle: how pb starts
 
-pb runs from RAM (`src/link.lds`, F-428). The ROM copies an image to RAM only without secure boot:
-a plain or CRC image with an execution address in its header (RM Figure 83, Table 228). A signed
-image is one it runs in place (type 4, "Xip plain signed", SRM Table 202; SPSDK 3.13.0 makes no
-signed load-to-RAM image for these parts), and with secure boot on it refuses a signed image
-whose header has an execution address, without a copy (section 7).
-So the image at the internal flash's offset 0 is a load stub (`src/plat/mcxn/stub.S`), which the
-ROM starts in place: it copies `pb.bin`, which follows it, to `PB_ENTRY` and starts it as
-`arch_jump()` starts an image (VTOR, MSP, the reset handler). The same image starts in every
-life cycle state.
+pb runs in place (`platform.md` 5.4, D-101, a draft to review): its code and its constants in the
+internal flash at 0x1000_0000, where the ROM starts it, and its data in the SRAM. `pb.bin` is the
+image; there is no loader in front of it. The same image starts in every life cycle state.
 
-- The ROM's image header is in the stub's vector table's reserved words (RM Table 228): the
-  image's length at 0x20, its type at 0x24 (plain), 0 at 0x28 and an execution address of 0 at
-  0x34 (in place). `mkimage.py` checks them.
-- `PB_ENTRY` is in the ROM's load window: the SRAM that the ROM's ISP and IAP code don't keep,
-  0x3001_8000 to 0x3006_0000 (RM 14.2.4.2). pb's buffers and the Firmware Handoff region may be
-  elsewhere in the SRAM: they are used once the ROM is done.
-- With secure boot, the ROM verifies the whole image in the flash, stub and `pb.bin`, and the
-  stub copies those bytes. A signed image keeps the stub: the ROM has no signed load-to-RAM
-  image (above).
-- The ROM's own copy of a plain or CRC image, without secure boot, isn't used and wasn't tried:
-  it would start pb on a board that isn't configured only.
+- **Why in place.** The ROM copies an image to RAM only without secure boot, a plain or CRC image
+  with an execution address in its header (RM Figure 83, Table 228). A signed image it runs in
+  place (type 4, "Xip plain signed", SRM Table 202; SPSDK 3.13.0 makes no signed load-to-RAM
+  image for these parts), and with secure boot on it refuses a signed image whose header has an
+  execution address, without a copy (section 7). pb in RAM therefore had a stub in front of it
+  that copied it, and took 258 KiB of RAM with PoEtato's configuration, 89 KiB of it code and
+  constants, where the parts with 352 KB of RAM have 224 KiB of SRAM out of reset (section 5):
+  it didn't link for them. In place it takes 169 KiB.
+- **The ROM's image header** is in the vector table's reserved words (RM Table 228), which the
+  arch leaves 0: the image's length at 0x20, its type at 0x24 (plain), 0 at 0x28 and an
+  execution address of 0 at 0x34 (in place). `mkimage.py` writes the length; a tool that signs
+  the image writes them again.
+- **`.data`** is copied from the flash by the arch's entry. It holds `command_run()` too
+  (`nxp_msf1`, section 3), the end of a flash command, which runs in RAM.
+- **pb takes no write of the flash it runs from:** `mcxn_flash_init()` gives the flash driver
+  the range from `PB_ENTRY` over `PB_SIZE` to the end of its sector, and a write or an erase
+  there is -PB_ERR_PARAM. With the ROM's remap on (below) that range of the map is the copy
+  that runs, in either bank.
+- With secure boot, the ROM verifies the image where it runs.
+- **Boot time,** PoEtato board 1, 2026-11-28, the same application and configuration: 28.4 ms
+  from pb's tick to the jump, 24.5 for pb in RAM. The payload's hash by ELS is 5.2 ms where it
+  was 3.9 (335872 bytes, 62 and 81 MiB/s), a signature 4.8 and 4.7. The stub's copy, before the
+  tick, is gone: 4.5 to 5.3 ms by the cycle counter, so from the ROM's jump the two are about
+  the same. The caches in front of the flash are as the ROM leaves them, off.
 
-**Not yet in the code (the MCX N port):** pb in place, from the flash where the ROM starts it,
-without the stub, as the one layout for these parts. The parts with 1 MB of flash (N526, N536,
-N546, N946) have 352 KB of RAM: RAMA to RAME at 0x2000_0000, 256 KiB, and 224 KiB with the ECC of
-RAMB and RAMX on, which takes RAME1 (section 5). pb with PoEtato's configuration takes 258 KiB in
-RAM, 89 KiB of it code and constants, and doesn't link for such a part (section 7). In place, the
-end of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
-flash is readable until that clear (RM 8.3.2; section 7).
+**Not yet in the code (the MCX N port):** `PB_IN_PLACE` chooses `src/link_inplace.lds`, but that
+script is a copy of `src/link.lds`'s lists, not yet the files both include (`platform.md` 5.4).
+The ROM's flash functions (`ifr_rom.c`, `slc configure`) weren't run from pb in place yet.
 
 **Two copies (the ROM's dual image boot, SRM 8.3.1.1.3).** With the CMPA's `FLASH_REMAP_SIZE`
 (word 1, bits 4:0) N, the ROM takes an image at the start of each bank, (N + 1) x 32 KiB at most:
@@ -61,8 +64,8 @@ flash is readable until that clear (RM 8.3.2; section 7).
 - It boots the one with the higher version (the header's type word, bit 10 and bits 31:16), the
   one in bank 0 when they are equal or absent, and the other one when the one it prefers fails
   its check. For the copy in bank 1 it swaps the two banks' first (N + 1) x 32 KiB in the map
-  (NPX `REMAP`, `LIM` and `LIMDP` N), so the copy runs at 0 as the one in bank 0, the stub and pb
-  as they are. It doesn't set `REMAPLK`.
+  (NPX `REMAP`, `LIM` and `LIMDP` N), so the copy runs at 0 as the one in bank 0 (seen with pb
+  in RAM and its stub). It doesn't set `REMAPLK`.
 - Erase and program go by the map: with the remap on, bank 1's start in the map is bank 0. The
   range at 0x10_0000 is the copy that isn't running, whichever runs.
 - A copy that fails its signature is counted at every boot while it stays: `ERR_AUTH_FAIL_COUNT`
@@ -72,7 +75,7 @@ flash is readable until that clear (RM 8.3.2; section 7).
 
 **Not yet in the code (the MCX N port):** pb's own update on the two copies; `REMAPLK` in the
 lockdown (4.3); the copy that failed, erased or written again at the next boot. PoEtato's
-configuration has `FLASH_REMAP_SIZE` 3, for 128 KiB.
+configuration has `FLASH_REMAP_SIZE` 4, for 160 KiB.
 
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -289,8 +292,10 @@ or configure (`platform.md` 4.4 has the lock until the next reset).
 
 ## 5. Memory
 
-`src/plat/mcxn/link.lds`: pb in the ROM's load window (section 2), the buffers (default 0x3000_0000,
-96 KiB, `makefile.mk`) and the Firmware Handoff region in the SRAM. No DRAM.
+`src/plat/mcxn/link.lds`: pb's code at `PB_ENTRY`, 0x1000_0000, with `PB_SIZE` of the flash; its
+data in the SRAM, `PB_RAM_BASE` and `_SIZE`, the board's; the buffers (default 0x3000_0000, 96
+KiB, `makefile.mk`) and the Firmware Handoff region in the SRAM too. No DRAM. The ROM's own RAM
+while it runs is 0x2000_8000 to 0x2001_7FFF (RM Table 173); PoEtato's data starts after it.
 
 The SRAM's end is the part's, by its RAM (`MCXN_RAM_512K` or `MCXN_RAM_352K`, the build's
 `MCXN_SRAM_END`; RM Table 17). A part has its RAM in SYSCON `DEVICE_ID0`'s `RAM_SIZE` (RM
@@ -317,16 +322,16 @@ checks for a 352 KB part were tried by hand with PoEtato's board (section 7).
 
 ## 6. The image stage
 
-`mcxn_image` (`MCXN_CREATE_IMAGE`): `pb_mcxn.bin`, the stub padded to `MCXN_STUB_SIZE` (1 KiB),
-then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MCXN_STUB_BASE`
-(0x1000_0000, where the ROM starts the stub), `MCXN_STUB_SIZE`, `MCXN_MKIMAGE`.
+`mcxn_image` (`MCXN_CREATE_IMAGE`): `pb_mcxn.bin`, `pb.bin` with the ROM's header (section 2),
+for the internal flash's offset 0. Its input, set with `?=`: `MCXN_MKIMAGE`. A board signs it for
+the ROM's secure boot with its own tool (PoEtato: `mksigned.sh`, SPSDK's `nxpimage`).
 
 ## 7. Verified
 
 | What                                            | How                                                   |
 | ----------------------------------------------- | ----------------------------------------------------- |
-| The ROM starts the stub, the stub starts pb     | PoEtato board 1, 2026-11-27: SWD, PC at the stub's    |
-|                                                 | reset handler after the ROM, pb at `plat_reset()`     |
+| pb in RAM, before D-101: the ROM starts the     | PoEtato board 1, 2026-11-27: SWD, PC at the stub's    |
+| stub, the stub starts pb                        | reset handler after the ROM, pb at `plat_reset()`     |
 | Banner, tick, SoC info on the console           | PoEtato board 1, the J4 console: `SoC MCX N rev A1,`  |
 |                                                 | `CPU 150 MHz`                                         |
 | `SRS` after a software reset: `SW (0x4010)`     | PoEtato board 1                                       |
@@ -387,3 +392,8 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | `runBootloader()`'s index for one boot, also    |                                                       |
 | after a watchdog reset; pb and its stub from    |                                                       |
 | bank 1                                          |                                                       |
+| pb in place: it boots the installed system;     | PoEtato board 1, 2026-11-28, signed, written at 0     |
+| command mode over USB1; an erase of the slot's  | over SWD: the RAM log read at a breakpoint on the     |
+| 110 sectors and an install into it, in the      | application's entry (28.4 ms to the jump; an install  |
+| bank pb runs from; a write and an erase of      | 109 ms of erase and 1350 ms of write); `part erase`   |
+| pb's own range refused, the flash unchanged     | and `part write` of PoEtato's `punchboot` partition   |

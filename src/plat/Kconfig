@@ -75,6 +75,7 @@ config PLAT_MCXN
     bool "NXP MCX N (N24x, N52x, N53x, N54x, N94x)"
     depends on SOC_FAMILY_MCX
     depends on ARCH_ARMV8M
+    select PB_IN_PLACE
     select HAVE_IMX_LPUART
     select HAVE_NXP_WWDT
     select HAVE_NXP_MSF1

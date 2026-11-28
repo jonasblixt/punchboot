@@ -17,6 +17,9 @@ IMPORT_SYM(uintptr_t, _zero_region_start, zero_region_start);
 IMPORT_SYM(uintptr_t, _zero_region_end, zero_region_end);
 IMPORT_SYM(uintptr_t, _stack_start, stack_start);
 IMPORT_SYM(uintptr_t, _stack_end, stack_end);
+IMPORT_SYM(uintptr_t, _data_region_start, data_start);
+IMPORT_SYM(uintptr_t, _data_region_end, data_end);
+IMPORT_SYM(uintptr_t, _data_load_start, data_load_start);
 
 static void armv8m_entry(void);
 static void armv8m_default_handler(void);
@@ -71,6 +74,12 @@ static __section(".vector_handlers") void armv8m_entry(void)
      * anything. arch_disable_mmu() clears it again */
     __asm__ volatile("msr msplim, %0" : : "r"(stack_start) : "memory");
     ARM_ISB();
+
+    /* In place (src/link_inplace.lds) .data is loaded in the flash, after
+     * the constants: copied to where it is linked. Where pb is loaded as
+     * it is linked the two are the same */
+    if (data_load_start != data_start)
+        memcpy((void *)data_start, (const void *)data_load_start, data_end - data_start);
 
     /* Clear BSS */
     size_t bss_length = zero_region_end - zero_region_start;
