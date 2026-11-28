@@ -106,8 +106,12 @@ to do whichever way pb runs: with bank 0's first 8 KiB sector erased the ROM boo
 copy and counts nothing; a copy that fails its signature when `runBootloader()` starts it
 leaves the ROM in its ISP on USB1 until a reset.
 
-**To verify on board 1:** the log's line and `board-degraded` in a boot from bank 1, and both
-copies written from command mode with pb in RAM and the copies at 160 KiB.
+Verified on PoEtato board 1, 2026-11-29, with pb in RAM and the copies at 160 KiB (board 1's
+bring-up record in PoEtato's repository): both copies written and verified from command mode,
+the one the ROM booted too; the lockdown's `REMAPLK` (`REMAP` `0x00000001`); with bank 0's
+first sector erased, a boot from bank 1 (`REMAP` `0x04040001`) with the log's line and
+`board-degraded` in the handover, no CFPA page; bank 0's copy written again from command mode
+in bank 1. From pb's tick to the jump: 24.4 ms from bank 0, 32.1 ms from bank 1.
 
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
