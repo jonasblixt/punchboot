@@ -51,9 +51,28 @@ life cycle state.
 without the stub, as the one layout for these parts. The parts with 1 MB of flash (N526, N536,
 N546, N946) have 352 KB of RAM: RAMA to RAME at 0x2000_0000, 256 KiB, and 224 KiB with the ECC of
 RAMB and RAMX on, which takes RAME1 (section 5). pb with PoEtato's configuration takes 258 KiB in
-RAM, 89 KiB of it code and constants, and doesn't link for such a part (section 7). In place, the end
-of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
+RAM, 89 KiB of it code and constants, and doesn't link for such a part (section 7). In place, the
+end of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
 flash is readable until that clear (RM 8.3.2; section 7).
+
+**Two copies (the ROM's dual image boot, SRM 8.3.1.1.3).** With the CMPA's `FLASH_REMAP_SIZE`
+(word 1, bits 4:0) N, the ROM takes an image at the start of each bank, (N + 1) x 32 KiB at most:
+
+- It boots the one with the higher version (the header's type word, bit 10 and bits 31:16), the
+  one in bank 0 when they are equal or absent, and the other one when the one it prefers fails
+  its check. For the copy in bank 1 it swaps the two banks' first (N + 1) x 32 KiB in the map
+  (NPX `REMAP`, `LIM` and `LIMDP` N), so the copy runs at 0 as the one in bank 0, the stub and pb
+  as they are. It doesn't set `REMAPLK`.
+- Erase and program go by the map: with the remap on, bank 1's start in the map is bank 0. The
+  range at 0x10_0000 is the copy that isn't running, whichever runs.
+- A copy that fails its signature is counted at every boot while it stays: `ERR_AUTH_FAIL_COUNT`
+  and a new CFPA page each time. A copy without its header isn't an image and costs nothing.
+- `runBootloader()` with an image index (SRM Table 31) boots that bank's copy once, whatever the
+  versions; the reset after it, a watchdog's too, is the ROM's choice again.
+
+**Not yet in the code (the MCX N port):** pb's own update on the two copies; `REMAPLK` in the
+lockdown (4.3); the copy that failed, erased or written again at the next boot. PoEtato's
+configuration has `FLASH_REMAP_SIZE` 3, for 128 KiB.
 
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -360,3 +379,11 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | Handoff region after the SRAM's end)            | region is 30656 bytes short and the buffers 4 KiB;    |
 |                                                 | with a 4 KiB RAM log and 8 KiB command mode           |
 |                                                 | buffers, pb's region 18368 bytes short                |
+| The ROM's dual image boot (section 2): its      | PoEtato board 1, 2026-11-28, `FLASH_REMAP_SIZE` 3,    |
+| choice by version and by bank, the other copy   | pb signed with versions 0 to 4, the other copy        |
+| when one fails its signature (counted at every  | written from the running one in command mode; the     |
+| boot), a copy without its header ignored; the   | boot log's image, NPX `REMAP` and the CFPA read       |
+| remap, and erase and program by the map;        | over SWD; `runBootloader()` called over SWD           |
+| `runBootloader()`'s index for one boot, also    |                                                       |
+| after a watchdog reset; pb and its stub from    |                                                       |
+| bank 1                                          |                                                       |
