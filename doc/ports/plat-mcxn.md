@@ -24,8 +24,11 @@ selects it.
 
 ## 2. Lifecycle: how pb starts
 
-pb runs from RAM (`src/link.lds`, F-428). The ROM copies an image to RAM only with secure boot on
-(RM Figure 83): without it, a plain or CRC image starts in place once its SP and PC are valid.
+pb runs from RAM (`src/link.lds`, F-428). The ROM copies an image to RAM only without secure boot:
+a plain or CRC image with an execution address in its header (RM Figure 83, Table 228). A signed
+image is one it runs in place (type 4, "Xip plain signed", SRM Table 202; SPSDK 3.13.0 makes no
+signed load-to-RAM image for these parts), and with secure boot on it refuses a signed image
+whose header has an execution address, without a copy (section 7).
 So the image at the internal flash's offset 0 is a load stub (`src/plat/mcxn/stub.S`), which the
 ROM starts in place: it copies `pb.bin`, which follows it, to `PB_ENTRY` and starts it as
 `arch_jump()` starts an image (VTOR, MSP, the reset handler). The same image starts in every
@@ -38,8 +41,18 @@ life cycle state.
   0x3001_8000 to 0x3006_0000 (RM 14.2.4.2). pb's buffers and the Firmware Handoff region may be
   elsewhere in the SRAM: they are used once the ROM is done.
 - With secure boot, the ROM verifies the whole image in the flash, stub and `pb.bin`, and the
-  stub copies those bytes. Whether a signed image keeps the stub or becomes the ROM's
-  load-to-RAM image is the port's later step (section 4).
+  stub copies those bytes. A signed image keeps the stub: the ROM has no signed load-to-RAM
+  image (above).
+- The ROM's own copy of a plain or CRC image, without secure boot, isn't used and wasn't tried:
+  it would start pb on a board that isn't configured only.
+
+**Not yet in the code (the MCX N port):** pb in place, from the flash where the ROM starts it,
+without the stub, as the one layout for these parts. The parts with 1 MB of flash (N526, N536,
+N546, N946) have 352 KB of RAM: RAMA to RAME at 0x2000_0000, 256 KiB, and 224 KiB with the ECC of
+RAMB and RAMX on, which takes RAME1 (RM Table 17). `link.lds` has the 512 KB parts' SRAM. pb with
+PoEtato's configuration takes 258 KiB in RAM, 89 KiB of it code and constants. In place, the end
+of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
+flash is readable until that clear (RM 8.3.2; section 7).
 
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -308,3 +321,15 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | pb signed with RoTK0 boots; the same image with | `keys/rot-test`): a refused image ends in the ROM's   |
 | a byte of code changed, and the unsigned image, | ISP on USB1, `ISP_BOOT_IF` from the configuration     |
 | are refused                                     |                                                       |
+| No signed load-to-RAM image: signed, with an    | PoEtato board 1, 2026-11-28, secure boot on: the      |
+| execution address in its header (`pb.bin` at    | ROM's ISP on USB1 after each, a fill pattern at the   |
+| 0x3001_8000; a 1 KiB image at 0x3004_0000 and   | 1 KiB image's address read back over SWD as it was    |
+| at 0x2004_0000), an image is refused and        | written, `ERR_AUTH_FAIL_COUNT` one higher per refused |
+| nothing is copied; the 1 KiB image linked for   | boot. The image for the flash: halted in its loop at  |
+| the flash, the address 0, boots                 | 0x1000_0040                                           |
+| The flash erased and programmed from code in    | PoEtato board 1, 2026-11-28, PoEtato's                |
+| the same bank: with PERDY's clear and the wait  | `test/flash_inplace.c`, a signed image at 0: in       |
+| for CCIF in RAM; with all of it in the flash    | three sectors of bank 0 a page programmed, the        |
+| while `NVM_CTRL` `FLASH_STALL_EN` is set, as    | sector erased, both read back. With the bit cleared:  |
+| the ROM leaves it (the core waits on its read). | CFSR 0x8200, BFAR at a literal of the code's, the     |
+| A bus fault with the bit cleared                | first read after PERDY's clear                        |

@@ -7,8 +7,9 @@
  *
  * The MCX N's load stub (plat-mcxn.md): the image at the internal flash's
  * offset 0, which the ROM starts in place. The ROM copies an image to RAM
- * only with secure boot on (MCX N RM Rev. 7, Figure 83), and pb runs from
- * RAM (src/link.lds), so the stub copies pb.bin, which follows it in the
+ * only without secure boot, a plain or CRC image (MCX N RM Rev. 7, Figure
+ * 83); a signed image it runs in place only. pb runs from RAM
+ * (src/link.lds), so the stub copies pb.bin, which follows it in the
  * flash, to PB_ENTRY and starts it as arch_jump() starts an image: VTOR,
  * MSP and the reset handler from its vector table. Interrupts stay as the
  * ROM left them, masked by nothing pb enabled.
