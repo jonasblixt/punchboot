@@ -14,6 +14,8 @@ ifdef CONFIG_PLAT_MCXN
 PB_BUFFERS_BASE ?= 0x30000000
 PB_BUFFERS_SIZE ?= 0x18000
 
+# The SRAM's end, by the part's RAM (CONFIG_MCXN_RAM_*), for link.lds
+ldflags-y += --defsym=MCXN_SRAM_END=$(CONFIG_MCXN_SRAM_END)
 ldflags-y += -Tsrc/plat/mcxn/link.lds
 
 src-y += src/plat/mcxn/plat.c

@@ -72,7 +72,7 @@ config PLAT_IMXRT
     select HAVE_IMX_CI_UDC
 
 config PLAT_MCXN
-    bool "NXP MCX N (N24x, N54x, N94x)"
+    bool "NXP MCX N (N24x, N52x, N53x, N54x, N94x)"
     depends on SOC_FAMILY_MCX
     depends on ARCH_ARMV8M
     select HAVE_IMX_LPUART

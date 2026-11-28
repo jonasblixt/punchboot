@@ -8,6 +8,35 @@ config MCXN_SOSC_HZ
         overdrive voltage (plat-mcxn.md). 0: the core stays on FIRC, as
         the ROM left it.
 
+choice MCXN_RAM
+    bool "The part's RAM"
+    depends on PLAT_MCXN
+    help
+        The RAM of the part pb is built for, which goes with its flash
+        (the data sheet's ordering table; SYSCON DEVICE_ID0's RAM_SIZE on
+        a part). The link takes the SRAM's end from it (plat-mcxn.md 5).
+
+config MCXN_RAM_512K
+    bool "512 KB: N247, N527, N537, N547, N947 (2 MB of flash)"
+    help
+        The SRAM at 0x2000_0000 is RAMA to RAMG, 384 KiB: RAMH holds the
+        ECC of RAMB and RAMX out of reset.
+
+config MCXN_RAM_352K
+    bool "352 KB: N526, N536, N546, N946 (1 MB of flash)"
+    help
+        The SRAM at 0x2000_0000 is RAMA to RAME0, 224 KiB: with the ECC
+        of RAMB and RAMX on, as out of reset, RAME1 isn't accessible.
+endchoice
+
+# The SRAM's end out of reset, at its Secure alias (RM Table 17), for the
+# link (makefile.mk) and mcxn.h
+config MCXN_SRAM_END
+    hex
+    depends on PLAT_MCXN
+    default 0x30038000 if MCXN_RAM_352K
+    default 0x30060000
+
 menu "Output image"
     depends on PLAT_MCXN
 

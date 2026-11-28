@@ -10,34 +10,36 @@
  * addresses here are the SoC's, at their Secure aliases. No DRAM.
  */
 
-/* The SRAM, RAMA to RAMG (RM Table 16). RAMH, 0x30060000 to 0x30067fff,
- * holds the ECC of RAMB and RAMX out of reset and isn't RAM then: an access
- * is a bus fault (Table 16, note 3) */
+/* The SRAM out of reset, to MCXN_SRAM_END, which the build gives by the
+ * part's RAM (CONFIG_MCXN_RAM_*, makefile.mk; RM Table 17). With 512 KB:
+ * RAMA to RAMG, to 0x30060000; RAMH, to 0x30067fff, holds the ECC of RAMB
+ * and RAMX and isn't RAM then, an access is a bus fault (Table 16, note 3).
+ * With 352 KB: RAMA to RAME0, to 0x30038000; that ECC takes RAME1 */
 MCXN_SRAM_BASE = 0x30000000;
-MCXN_SRAM_END = 0x30060000;
 
-/* The ROM's load window: what of the SRAM the ROM's ISP and IAP code don't
- * keep for themselves (RM 14.2.4.2: 0x30008000 to 0x30017fff and 0x30060000
- * to 0x30067fff, and their aliases). pb is copied there while the ROM runs */
+/* The ROM's load window: the SRAM above what the ROM's ISP and IAP code
+ * keep for themselves (RM 14.2.4.2, Table 173: 0x20008000 to 0x20017fff,
+ * here at its Secure alias; the 8 KiB after it only while the ROM's
+ * recovery runs an SB file), to the SRAM's end. pb is linked there */
 MCXN_LOAD_BASE = 0x30018000;
-MCXN_LOAD_END = 0x30060000;
 
 /* pb has the window from PB_ENTRY to its end, or PB_SIZE of it. The length
- * is written out in MEMORY (as the i.MX RT's link.lds) */
+ * is written out in MEMORY (as the i.MX RT's link.lds), from what the
+ * command line gives */
 MEMORY
 {
     ram (rw)  : ORIGIN = PB_ENTRY,
-                LENGTH = (PB_SIZE != 0 ? PB_ENTRY + PB_SIZE : MCXN_LOAD_END) - PB_ENTRY
+                LENGTH = (PB_SIZE != 0 ? PB_ENTRY + PB_SIZE : MCXN_SRAM_END) - PB_ENTRY
     buffers (rw)  : ORIGIN = PB_BUFFERS_BASE, LENGTH = PB_BUFFERS_SIZE
 }
 
 PB_REGION_END = ORIGIN(ram) + LENGTH(ram);
 
-ASSERT(PB_ENTRY >= MCXN_LOAD_BASE && PB_ENTRY < MCXN_LOAD_END,
+ASSERT(PB_ENTRY >= MCXN_LOAD_BASE && PB_ENTRY < MCXN_SRAM_END,
        "PB_ENTRY is not in the SRAM the MCX N's ROM loads pb to")
 
-ASSERT(PB_REGION_END > PB_ENTRY && PB_REGION_END <= MCXN_LOAD_END,
-       "PB_SIZE ends pb's region after the SRAM the ROM loads pb to")
+ASSERT(PB_REGION_END > PB_ENTRY && PB_REGION_END <= MCXN_SRAM_END,
+       "PB_SIZE ends pb's region after the part's SRAM (CONFIG_MCXN_RAM_*)")
 
 ASSERT(PB_BUFFERS_BASE >= MCXN_SRAM_BASE && PB_BUFFERS_BASE + PB_BUFFERS_SIZE <= MCXN_SRAM_END,
        "pb's buffers (PB_BUFFERS_BASE, _SIZE) are not in the SRAM")
