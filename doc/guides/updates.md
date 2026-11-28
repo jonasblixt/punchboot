@@ -104,7 +104,33 @@ the slots in turn, one per boot, as long as they verify, until the OS confirms o
 It needs the watchdog. A device in the factory with it boots an image that was written and not
 yet activated.
 
-## 7. Not yet
+## 7. pb's own update, with two copies
+
+For a SoC whose ROM boots one of two copies of pb: the one it prefers, and the other one when
+that one fails the ROM's check (the MCX N, `plat-mcxn.md` 2; D-103). Both copies are partitions
+of the board's that a host and the OS can write. pb itself does nothing to them.
+
+Write both, one after the other:
+
+1. **Check the new pb first,** as the ROM will: its signature by the ROM's keys. A pb that
+   passes the ROM's check and doesn't work ends up in both copies, and then only a debugger or
+   the ROM's own download mode brings the board back.
+2. **Write the copy that isn't running.** Erase its first erase unit first and write it last:
+   the ROM's header is there, and a copy without it isn't an image to the ROM.
+3. **Read it back and compare.** Go on only when it is the new pb, byte for byte.
+4. **Write the other copy** the same way, and compare.
+5. **Reset.** The ROM boots the copy it prefers.
+
+A power cut in 2 or 4 leaves one copy whole, and the ROM boots it. Start again from 1.
+
+When pb runs from the copy the ROM doesn't prefer, the preferred one failed the ROM's check
+and needs writing again. The port says how that is told (the MCX N, `plat-mcxn.md` 2: pb's
+log, and `board-degraded` in `pb,status` on a board that reports it).
+
+From a host in command mode: `part erase` and `part write` of each copy's partition, with
+`part verify` between them.
+
+## 8. Not yet
 
 `pbstate` handles A/B only, and pb and `pbstate` each have their own code for the state
 (`boot.md` 3.7).

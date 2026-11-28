@@ -47,13 +47,21 @@ life cycle state.
 - The ROM's own copy of a plain or CRC image, without secure boot, isn't used and wasn't tried:
   it would start pb on a board that isn't configured only.
 
-**Not yet in the code (the MCX N port):** pb in place, from the flash where the ROM starts it,
-without the stub, as the one layout for these parts. The parts with 1 MB of flash (N526, N536,
-N546, N946) have 352 KB of RAM: RAMA to RAME at 0x2000_0000, 256 KiB, and 224 KiB with the ECC of
-RAMB and RAMX on, which takes RAME1 (section 5). pb with PoEtato's configuration takes 258 KiB in
-RAM, 89 KiB of it code and constants, and doesn't link for such a part (section 7). In place, the
-end of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
-flash is readable until that clear (RM 8.3.2; section 7).
+**pb stays in RAM behind the stub (D-103).** pb in place, from the flash where the ROM starts
+it and without the stub, was drafted, built and run on board 1 on the branch `work-3.0.0-mcxn`
+(D-101). It wasn't taken: pb in place can't write the copy it runs from, and what that led to
+(D-102) came to much more than the stub.
+
+- **What the stub costs is RAM.** pb with PoEtato's configuration takes 258 KiB in RAM, 89 KiB
+  of it code and constants. In place it took 169 KiB. The RAM is the next stage's again after
+  the jump.
+- **The parts with 512 KB of RAM** have 384 KiB of SRAM (section 5), which holds it.
+- **The parts with 1 MB of flash** (N526, N536, N546, N946) have 352 KB of RAM: RAMA to RAME at
+  0x2000_0000, 256 KiB, and 224 KiB with the ECC of RAMB and RAMX on, which takes RAME1
+  (section 5). pb doesn't link for such a part today (section 7). For one, pb gets smaller or
+  runs in place as D-101 drafted.
+- **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
+  tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 
 **Two copies (the ROM's dual image boot, SRM 8.3.1.1.3).** With the CMPA's `FLASH_REMAP_SIZE`
 (word 1, bits 4:0) N, the ROM takes an image at the start of each bank, (N + 1) x 32 KiB at most:
@@ -68,11 +76,29 @@ flash is readable until that clear (RM 8.3.2; section 7).
 - A copy that fails its signature is counted at every boot while it stays: `ERR_AUTH_FAIL_COUNT`
   and a new CFPA page each time. A copy without its header isn't an image and costs nothing.
 - `runBootloader()` with an image index (SRM Table 31) boots that bank's copy once, whatever the
-  versions; the reset after it, a watchdog's too, is the ROM's choice again.
+  versions; the reset after it, a watchdog's too, is the ROM's choice again. A copy that fails
+  its signature when it is started this way leaves the ROM in its ISP on USB1 until a reset
+  (board 1, 2026-11-28).
 
-**Not yet in the code (the MCX N port):** pb's own update on the two copies; `REMAPLK` in the
-lockdown (4.3); the copy that failed, erased or written again at the next boot. PoEtato's
-configuration has `FLASH_REMAP_SIZE` 3, for 128 KiB.
+**pb's own update (D-103, `updates.md` 7).** pb runs from RAM, so it can write either copy. It
+does nothing to them by itself: whoever updates pb writes both, as `updates.md` 7 has it. What
+is this port's:
+
+- **Both copies are partitions of the board's.** With the remap on, the one at 0 in the map is
+  the copy the ROM booted and the one at 0x10_0000 the other, whichever bank holds which.
+- **`mcxn_pb_fallback_copy()`** tells when pb runs from bank 1's copy: NPX `REMAP`'s `LIM` is
+  then other than 0, since the ROM turned the remap on because bank 0's copy failed its
+  check. The platform logs it in `plat_init()`. A board passes it on to the next stage with
+  `board_report_degraded()` and says why in its `status()` (`board.md` 2.3): the handover
+  then has `board-degraded` in pb's status.
+- **The lockdown** sets `REMAPLK` (4.3). It leaves both copies writable to the next stage.
+- **A host's `part write`** writes from the partition's start, the header first, and pads the
+  image's last 4 KiB block with zeros. A write of it that is cut short leaves a copy with a
+  header that fails its signature, which the ROM counts at every boot until it is written
+  again.
+
+PoEtato's configuration has `FLASH_REMAP_SIZE` 4, for 160 KiB. Section 7 has what was run on
+board 1.
 
 | Step                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -281,11 +307,12 @@ revoked in the CFPA's `SECBOOT_FLAGS` (SRM Table 201), the same page write as 4.
 
 ### 4.3 Lockdown
 
-**Not yet in the code (the MCX N port):** `plat_lockdown()` locks nothing yet. To come: the flash
-remap (NPX `REMAP`, `REMAPLK`, SRM 24.6.1.5), the flash's access control, the debug access, and
-the CMPA and CFPA (`ffr_lock`, SRM 6.2.2.9). **Open:** `ffr_lock` holds until a power-on or
-brown-out reset, not until the next reset, so a warm reset into command mode couldn't revoke a key
-or configure (`platform.md` 4.4 has the lock until the next reset).
+`plat_lockdown()` locks the flash remap: a write of `0xXXXXC3C3` to NPX `REMAP` sets `REMAPLK`,
+sticky until a reset (SRM 24.6.1.5; `platform.md` 4.4, D-103), and the lockdown fails when it
+doesn't read back set. **Not yet in the code (the MCX N port):** the flash's access control,
+the debug access, and the CMPA and CFPA (`ffr_lock`, SRM 6.2.2.9). **Open:** `ffr_lock` holds
+until a power-on or brown-out reset, not until the next reset, so a warm reset into command mode
+couldn't revoke a key or configure (`platform.md` 4.4 has the lock until the next reset).
 
 ## 5. Memory
 
@@ -387,3 +414,9 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | `runBootloader()`'s index for one boot, also    |                                                       |
 | after a watchdog reset; pb and its stub from    |                                                       |
 | bank 1                                          |                                                       |
+| pb's two copies written by a host (section 2):  | PoEtato board 1, 2026-11-29, pb in RAM, the copies at |
+| both from command mode, the one the ROM booted  | 160 KiB: `part erase`, `write` and `verify`; `REMAP`  |
+| too; the lockdown's `REMAPLK`; a boot from bank | `0x00000001` after the lockdown; with bank 0's first  |
+| 1 with the log's line and `board-degraded` in   | sector erased `0x04040001`, no CFPA page. To the jump |
+| the handover; bank 0's copy written again from  | 24.4 ms from bank 0, 32.1 ms from bank 1              |
+| there                                           |                                                       |

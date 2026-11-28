@@ -43,6 +43,15 @@
 #define MCXN_FUSE_CFPA(w)                     (0x20000u | (w))
 #define MCXN_FUSE_SRK(n)                      MCXN_FUSE_CMPA(0x18u + (n))
 
+/* NPX0 (SRM 24.6.1.5): for the ROM's dual image boot, REMAP's LIM is the
+ * CMPA's FLASH_REMAP_SIZE while the remap is on, and 0 while it is off. A
+ * write of 0xXXXXC3C3 sets REMAPLK, sticky until a reset */
+#define MCXN_NPX0_BASE                        0x500cc000
+#define MCXN_NPX_REMAP                        (MCXN_NPX0_BASE + 0x20)
+#define MCXN_NPX_REMAP_LIM(v)                 (((v) >> 16) & 0x1fu)
+#define MCXN_NPX_REMAP_REMAPLK                (1u << 0)
+#define MCXN_NPX_REMAP_LOCK                   0x0000c3c3u
+
 /* SYSCON0 */
 #define MCXN_SYSCON_BASE                      0x50000000
 #define MCXN_SYSCON_PRESETCTRLCLR(n)          (MCXN_SYSCON_BASE + 0x140 + 4 * (n))
@@ -282,6 +291,7 @@
 #define MCXN_PSELID_UART        1
 
 #ifndef __ASSEMBLER__
+#include <stdbool.h>
 #include <stdint.h>
 
 /**
@@ -317,6 +327,17 @@ int mcxn_flash_init(const unsigned char *uuid);
 
 /** Clears the FMC's cache and the LPCAC, after a write to the flash */
 void mcxn_flash_caches_clear(void);
+
+/**
+ * Whether pb runs from the copy the ROM doesn't prefer, bank 1's: the ROM's
+ * dual image boot found bank 0's copy failing its check (plat-mcxn.md 2,
+ * D-103). The platform logs it. For a board, which reports it to the next
+ * stage with board_report_degraded() and says why in its status(): whoever
+ * updates pb then writes bank 0's copy again.
+ *
+ * Valid from plat_early_init(): the ROM sets the remap before it starts pb.
+ */
+bool mcxn_pb_fallback_copy(void);
 #endif
 
 #endif

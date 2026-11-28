@@ -169,7 +169,9 @@ Not defended today. Each is a decision to keep, or a roadmap item:
   holds a device's token holds it until its key is revoked. It stays supported (D-008); better
   methods are added next to it (4.7).
 - **pb's own update has no rollback.** pb is outside the boot source policy; replacing it is the
-  product's procedure.
+  product's procedure. Where the ROM boots one of two copies of pb, both are written in turn
+  (`updates.md` 7): that covers a write that was cut short, not a pb that passes the ROM's check
+  and doesn't work (D-103).
 - **Physical attacks on the SoC**: fault injection, probing the buses, the debug port. The debug
   port is the SoC's locked state, not pb's. Where pb proper runs from DRAM (the i.MX8M, D-088),
   whoever controls the DRAM bus can change it after the ROM checked it, as every image pb loads.
