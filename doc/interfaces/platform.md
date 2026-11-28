@@ -784,10 +784,77 @@ SoC's parts have.
   container adds, to the end of its erase unit, returns `-PB_ERR_PARAM` and changes nothing,
   whoever asks: a host, an install, the board. A board whose table has a partition there
   clears its `BIO_FLAG_WRITABLE`, so that a host sees that it isn't written and command mode
-  refuses before the driver does. How pb itself is updated is the port's document's.
+  refuses before the driver does. How pb itself is updated is 5.5's where the ROM boots one
+  of two copies (proposed in D-102), otherwise the port's document's.
 - **`pb.bin`** (6.2) is what is in `rom`, from `PB_ENTRY`: the code, the constants, then
   `.data`'s initial values. The stages add the ROM's header or container, and no loader.
 - **Not with an MMU** for now: `pb_mmu_init()`'s layers (5.2) name pb's sections in one RAM.
+
+### 5.5 pb's two copies [optional]
+
+**Proposed in D-102, a draft to review** (the MCX N port's branch, not part of 3.0.0), with
+`boot.md` 2.1 and 2.2, which say when these are called and in what order a copy is written.
+
+For a SoC whose ROM boots one of two copies of pb: the one it prefers, and the other one when
+that one fails the ROM's check. The platform selects `PLAT_PB_COPIES`; a board enables
+`PB_COPIES` when its configuration turns the ROM's choice on (the MCX N: a word of the CMPA),
+and names the copies' partitions (`board.md` 2.11). The core compares and writes the copies,
+through bio; the platform gives the facts and the start. The port's document says how the ROM
+chooses, where the copies are, what the ROM counts when a copy fails its check, and how a
+next stage can tell which copy runs.
+
+- **The running copy is protected as in 5.4,** whichever copy it is. The other copy isn't
+  protected by the driver: the core decides who writes it, with its partition's `WRITABLE`
+  (`board.md` 2.11).
+- **The lockdown** (4.4) locks what the ROM leaves open of its choice (the MCX N: the flash
+  remap), so that the next stage can't change which copy is where in the map.
+- **What the lockdown leaves the next stage to write,** where the storage's access control
+  can lock:
+  - Never the running copy.
+  - Without `PB_TRIAL_UPDATE`, not the other copy either.
+  - With `PB_TRIAL_UPDATE`, the other copy only while pb runs from the copy the ROM prefers
+    (`preferred`, below), and the trial update's record partition always (`boot.md` 2.2).
+    In a boot from the copy the ROM doesn't prefer, the other copy is the preferred one:
+    a pb written there would be the ROM's first choice with no trial.
+
+**Not yet in the code (the MCX N port):** the lockdown locks the remap and no flash.
+
+#### Function : plat_pb_copies() [mandatory when PB_COPIES]
+
+```
+Argument : struct plat_pb_copies *out
+Return   : int, PB_OK or -PB_ERR_*
+```
+
+| Member       | What                                                                        |
+| ------------ | --------------------------------------------------------------------------- |
+| `preferred`  | The running copy is the one the ROM prefers                                 |
+| `configured` | The ROM's choice is on and covers the copies' room: the other copy can be   |
+|              | started                                                                     |
+| `length`     | The running copy's bytes from its start: the image with the ROM's header    |
+|              | and its signature                                                           |
+| `rom_word`   | A word of the ROM's that a trial's failure may change, for the trial        |
+|              | update's progress slots (`boot.md` 2.2); 0 when the port has none           |
+
+Read again at each call: `rom_word` changes in a boot. Valid from: after `plat_init()`.
+
+Failure: the boot goes on without the step and without a trial, and the error is in pb's
+status (3.8).
+
+#### Function : plat_pb_copy_start() [mandatory when PB_TRIAL_UPDATE]
+
+```
+Argument : void
+Return   : int, -PB_ERR_* only: on success it doesn't return
+```
+
+Has the ROM boot the other copy for this one boot. The reset after it, a watchdog's too, is the
+ROM's own choice again. It leaves the hardware as `plat_reset()` does. The core calls it once
+in a trial (`boot.md` 2.2), after "started" is written. `-PB_ERR_STATE` when the running copy
+isn't the preferred one or the ROM's choice isn't configured. It verifies no signature: that is
+the ROM's.
+
+Valid from: after `plat_init()`, before `plat_lockdown()`.
 
 ## 6. The build interface
 
@@ -943,6 +1010,10 @@ For a new platform, and for a change to one:
       against where the ROM starts an image; nothing of pb but `.ramfunc` runs while its
       storage can't be read, and `.ramfunc` fetches nothing from it; a write or an erase of
       pb's own range is refused; `pb.bin` needs no loader.
+- [ ] Two copies of pb (5.5, proposed in D-102): the port's document says how the ROM
+      chooses and what it counts; `plat_pb_copies()` tells the preferred copy from the other
+      by the hardware, not by the build; the lockdown locks the ROM's choice;
+      `plat_pb_copy_start()` boots the other copy for one boot only.
 - [ ] `plat_mmap[]` holds only SoC regions, with the peripheral buses whole; `pb_mmu_init()` is
       called after DRAM works. Nothing in the platform is written for one board's hardware:
       that is the board's `mmap` (5.2).

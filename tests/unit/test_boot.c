@@ -325,6 +325,18 @@ int boot_image_load_and_hash(struct bpak_header *hdr,
     return fake.load_rc;
 }
 
+#ifdef CONFIG_PB_COPIES
+/* pb's two copies (boot/pb_copies.h): this unit's boards have none. The
+ * step and the trial run on pb-host (tests/integration/test_pb_copies.py) */
+void boot_pb_trial_request(void)
+{
+}
+
+void boot_pb_copies_step(void)
+{
+}
+#endif
+
 #ifdef CONFIG_BOOT_INSTALL
 /* The installed source (boot/install.h): this unit's boards install nothing,
  * so every candidate is loaded or in place, as without it. The install's

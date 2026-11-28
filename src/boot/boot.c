@@ -11,6 +11,7 @@
 #include <boot/boot.h>
 #include <boot/image_helpers.h>
 #include <boot/install.h>
+#include <boot/pb_copies.h>
 #include <bpak/bpak.h>
 #include <drivers/partition/static.h>
 #include <inttypes.h>
@@ -775,6 +776,14 @@ int boot_load(uuid_t boot_part_override_uu)
         }
     }
 
+#ifdef CONFIG_PB_TRIAL_UPDATE
+    /* After early_boot(), whose stop starts nothing, and never in a boot
+     * command mode started (boot.md 2.2): a request may start pb's other
+     * copy here, and this doesn't return then */
+    if (!(boot_flags & BOOT_FLAG_CMD))
+        boot_pb_trial_request();
+#endif
+
     /* Before the first candidate: what no candidate changes (boot.md 2) */
     rc = collect_info();
 
@@ -831,6 +840,12 @@ err_out:
 int boot_jump(void)
 {
     int rc;
+
+#ifdef CONFIG_PB_COPIES
+    /* A candidate succeeded: the other copy made equal to the running one
+     * (boot.md 2.1). Before late_boot() and the lockdown */
+    boot_pb_copies_step();
+#endif
 
     LOG_DBG("Late boot");
     if (boot_cfg->late_boot_cb) {

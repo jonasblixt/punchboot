@@ -54,6 +54,10 @@ struct host_options {
     bool boot_source_set; /* plat_get_boot_source() answers boot_source */
     enum pb_boot_source_kind boot_source;
     bool install; /* The board installs systems A and B into its flash (--install) */
+    bool pb_copies; /* pb's two copies and the record partition in the flash (--pb-copies) */
+    bool pb_other; /* pb runs from its other copy, which the ROM doesn't prefer */
+    bool pb_not_configured; /* The ROM's choice isn't configured: no start */
+    uint32_t rom_word; /* plat_pb_copies()' rom_word (--rom-word) */
 };
 
 extern struct host_options host_opts;
@@ -75,6 +79,8 @@ int host_nor_map(const char *path, uintptr_t base, size_t size);
 
 #define HOST_NOR_ERASE_SIZE 512 /* A block: bio.md 3.3, exactly the blocks named */
 #define HOST_NOR_CUT_EXIT   3 /* The exit status of a power cut (--nor-cut) */
+#define HOST_PB_START_EXIT \
+    4 /* The exit status of plat_pb_copy_start(): the ROM boots the other copy */
 
 /**
  * Create the block device of the memory mapped flash: it reads the map,

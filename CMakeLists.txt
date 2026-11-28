@@ -114,6 +114,7 @@ file(GLOB PB_UUID_SOURCES src/lib/uuid/*.c)
 add_library(pb_lib STATIC
     src/lib/bpak.c
     src/lib/crc.c
+    src/lib/stage.c
     src/lib/der_helpers.c
     ${PB_FDT_SOURCES}
     ${PB_UUID_SOURCES}
@@ -172,6 +173,7 @@ set(PB_CORE_SOURCES
     src/boot/image_helpers.c
     src/boot/image.c
     src/boot/install.c
+    src/boot/pb_copies.c
     src/cm/cm_main.c
     src/cm/cm_auth.c
     src/cm/cm_board.c

@@ -255,6 +255,46 @@ int plat_cm_init(void)
     return PB_OK;
 }
 
+#ifdef CONFIG_PB_COPIES
+/*
+ * pb's two copies (platform.md 5.5): the tests play the ROM. They put the
+ * copy that runs at the running copy's place, as the MCX N's remap does, and
+ * say with --pb-other that it isn't the one the ROM prefers. The length is
+ * the host's ROM image's, at its offset 4.
+ */
+int plat_pb_copies(struct plat_pb_copies *out)
+{
+    const uint8_t *copy = (const uint8_t *)(BOARD_NOR_BASE + BOARD_PB_COPY_OFFSET);
+
+    if (!host_opts.pb_copies || host_opts.nor_path == NULL)
+        return -PB_ERR_NOT_SUPPORTED;
+
+    out->preferred = !host_opts.pb_other;
+    out->configured = !host_opts.pb_not_configured;
+    out->rom_word = host_opts.rom_word;
+    out->length = 0;
+
+    if (memcmp(copy, "HPB0", 4) == 0)
+        out->length = (size_t)copy[4] | ((size_t)copy[5] << 8) | ((size_t)copy[6] << 16) |
+                      ((size_t)copy[7] << 24);
+
+    return PB_OK;
+}
+
+#ifdef CONFIG_PB_TRIAL_UPDATE
+/* The ROM's one boot of the other copy: pb-host ends with its own status,
+ * and the tests boot the other copy */
+int plat_pb_copy_start(void)
+{
+    if (host_opts.pb_other || host_opts.pb_not_configured)
+        return -PB_ERR_STATE;
+
+    LOG_INFO("The ROM boots the other copy once");
+    exit(HOST_PB_START_EXIT);
+}
+#endif
+#endif
+
 void plat_reset(void)
 {
     /* exit() rather than _exit(), so that coverage data is written */

@@ -414,6 +414,54 @@ static const struct boot_install board_install = {
 Failure: the data is checked with the board's (section 3), after the policy and before
 `late_init()`. NULL, or a list that is empty: no partition is installed.
 
+### 2.11 Data : pb_copies [optional, CONFIG_PB_COPIES]
+
+**Proposed in D-102, a draft to review,** with `boot.md` 2.1 and 2.2 (the MCX N port's branch,
+not part of 3.0.0). `struct boot_pb_copies` (`boot/pb_copies.h`).
+
+pb's two copies and, with `CONFIG_PB_TRIAL_UPDATE`, the trial update's record partition. Both
+copies `NULL`: none (a board that names them at run time, as pb-host with `--pb-copies`).
+
+```c
+static const struct boot_pb_copies board_pb_copies = {
+    .running = PART_pb,          /* the copy that runs, in place (2.4) */
+    .other = PART_pb_update,     /* the copy that doesn't */
+    .erase_size = SZ_KiB(8),     /* the copies' erase unit */
+    .record = PART_pb_record,    /* PB_TRIAL_UPDATE: the record partition, on any device */
+    .record_erase_size = SZ_KiB(8),
+};
+```
+
+- **The copies** are two partitions of the same size, the copies' room, on the device pb runs
+  from, where the ROM takes the two copies. `running` is where the running copy is in the map
+  and `other` the other copy, whichever bank holds which (the platform's map, `platform.md`
+  5.5). Neither is `BIO_FLAG_BOOTABLE`. Both may be `READABLE`.
+- **Who writes the copies** is the core's to set, when it checks the data: it clears both
+  copies' `BIO_FLAG_WRITABLE`, whatever the board gave them. Nothing writes the running copy
+  (`platform.md` 5.4). With `CONFIG_PB_TRIAL_UPDATE` the core sets the other copy's
+  `WRITABLE` while pb runs from the copy the ROM prefers, so that a host writes a new pb
+  there (`boot.md` 2.2); in a boot from the other one it stays cleared.
+- **`erase_size`** is the copies' erase unit in bytes: whole blocks, and the room is whole units.
+  The first unit holds the ROM's header.
+- **The record partition** is a partition on any device the board sets up as writable and
+  that erases, `WRITABLE` and not `BOOTABLE`. It holds the record area and nothing else: four
+  slots of the partition's block, at least 256 bytes each, in whole erase units, the last ones
+  of the partition (`boot.md` 2.2). `record_erase_size` is its erase unit. The next stage
+  writes it too: on the device pb runs from, the lockdown leaves it writable (`platform.md`
+  5.5). It is outside both copies' room, and outside what the ROM moves in the map with the
+  copies, so that it is at one place whichever copy runs.
+- The members `record` and `record_erase_size` are there with `CONFIG_PB_TRIAL_UPDATE` only.
+- Fixed once a product ships (section 8): the copies' room, which the ROM's configuration
+  holds, and the record partition's place, which the next stage's update writes.
+
+Failure: the data is checked with the board's (section 3), after the policy and before
+`late_init()`: two copies of different sizes, a room that isn't whole units, a record partition
+too small for its record area, or one on a device that doesn't erase, refuse the board.
+
+**Not yet in the code (the MCX N port):** a record partition on a device that doesn't erase
+isn't refused, and the check of "outside both copies" is only that it is neither copy's
+partition.
+
 ## 3. The board's data, checked
 
 **Not yet in the code (F-335)**: `boot_policy` and `boot_handover` are checked when their step
@@ -782,6 +830,9 @@ changes them only for a new product, never in an update:
 - The image data regions (2.9): an image that a released pb loaded still fits. A region is
   made larger or added, never made smaller or removed.
 - The execution slot's place (2.10): the images in the field are linked for it.
+- pb's two copies' room and the trial update's record partition (2.11, proposed in D-102):
+  the ROM's configuration holds the room, and the next stage's update writes the other copy
+  and the record partition.
 - The password, where a product uses one: what the secret is derived from (4.4). An
   authentication method is added, never changed (`security.md` 4.7).
 
@@ -814,6 +865,9 @@ For a new board, and for a change to one:
 - [ ] `password_auth()`: the whole password, constant time, never logged, a device unique secret.
 - [ ] A task returns quickly, takes no input from the host, stays inside the core's rules and
       relies on no order (4.5).
+- [ ] With two copies of pb (2.11): neither copy bootable, and `WRITABLE` left to the core; the
+      record partition writable, not bootable, outside both copies, with room for its record
+      area.
 - [ ] Section 8 unchanged for a product in the field.
 - [ ] A board that runs Linux has its test bench defconfig and both lists of
       `testbench/README.md`, "Adding a board", are done.

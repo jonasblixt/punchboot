@@ -104,7 +104,48 @@ the slots in turn, one per boot, as long as they verify, until the OS confirms o
 It needs the watchdog. A device in the factory with it boots an image that was written and not
 yet activated.
 
-## 7. Not yet
+## 7. pb's own update: the trial update
+
+Proposed in D-102, a draft to review. The rules are `boot.md` 2.1 and 2.2; this section cites
+them and adds nothing they don't say. For a board with two copies of pb and a record
+partition (`board.md` 2.11).
+
+The OS's update writes the new pb into pb's other copy and reboots; pb tries it at the next
+boot:
+
+1. **Check which copy runs.** The update begins only when pb runs from the copy the ROM
+   prefers. In a boot from the other one, the boot of a trial or one after the ROM fell
+   back, it waits for the next boot. Where the lockdown can lock the other copy it does, and
+   a write then fails; where it can't, the update asks as the port says (the MCX N: the
+   remap's register).
+2. **Begin**: `pb_stage_begin()` erases the record partition, then the other copy.
+3. **Write the image** as the ROM boots it, from the other copy's start, as it arrives. A
+   reset before the commit loses it: pb writes its own copy back, and the update begins
+   again.
+4. **Check, then commit.** The update checks the image as the ROM will before it commits: its
+   signature by the ROM's keys (the MCX N: the certificate block's root key against the CMPA's
+   RKTH, and the ECDSA signature). pb doesn't (`boot.md` 2.2), and a start the MCX N's ROM
+   refuses leaves the device in the ROM's ISP until a reset. Then `pb_stage_commit()` with the
+   image's length and the release's SHA-256, which come with the image. It reads the image back,
+   hashes it, and writes the record only when the hash is the release's. A download that went
+   wrong is refused here.
+5. **Reboot**, soon: until the trial is over, the device has no second copy of the old pb to
+   fall back to. pb checks the new pb's hash and has the ROM start it once. The new pb keeps
+   itself once it has booted the system.
+6. **Read the outcome**: `pb_stage_status()`. "Kept", or "failed" with the cause, the boot's
+   reason and the ROM's word, which say whether the new pb hung, faulted, lost its power or was
+   refused by the ROM. pb's version in the handover (`boot.md` 5.6) is the new one when kept.
+7. **The record stays** until the next begin erases it.
+
+The three functions are the shared core's, with `pbstate`'s (`boot.md` 3.7), freestanding: the
+OS gives them its flash access (read, write, erase, the block and erase sizes) and its SHA-256.
+On Zephyr: the flash area API and PSA Crypto.
+
+From a host in command mode: `part erase` of the record partition, `part erase` and `part
+write` of pb's other copy, `cmd pb-stage` with the length and the hash, a reset; `cmd
+pb-stage-status` for the outcome (`command-mode.md` 5.6).
+
+## 8. Not yet
 
 `pbstate` handles A/B only, and pb and `pbstate` each have their own code for the state
 (`boot.md` 3.7).

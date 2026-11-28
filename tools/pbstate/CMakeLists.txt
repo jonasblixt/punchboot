@@ -34,8 +34,11 @@ set(PB_STATE_BACKUP_PART "DEFAULT" CACHE STRING "Default backup partition")
 # @ONLY "Restrict variable replacement to references of the form @VAR@"
 configure_file(src/pbstate.pc.in pbstate.pc @ONLY)
 
+# The trial update's stage (boot.md 2.2, pb/stage.h): the same code as pb's,
+# for the OS's update
 set(LIB_SRC_FILES
     ../../src/lib/crc.c
+    ../../src/lib/stage.c
     src/pbstate.c
 )
 
@@ -46,6 +49,7 @@ set_source_files_properties(../../src/lib/crc.c PROPERTIES COMPILE_OPTIONS -fvis
 
 set(LIB_PUBLIC_HEADERS
     src/pbstate.h
+    ../../include/pb/stage.h
 )
 
 SET(TOOL_SRC_FILES

@@ -221,6 +221,15 @@ int board_setup(void)
     }
 #endif
 
+#ifdef CONFIG_PB_COPIES
+    rc = boot_pb_copies_init(board.pb_copies);
+
+    if (rc != PB_OK) {
+        (void)setup_boot_driver();
+        return rc;
+    }
+#endif
+
     if (board.late_init) {
         rc = board.late_init();
 
