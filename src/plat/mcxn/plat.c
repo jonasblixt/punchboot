@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  *
  * NXP MCX N (doc/ports/plat-mcxn.md). pb runs in the Secure state from the
- * SRAM, where the ROM copied it (a load-to-RAM image, the image stage in
+ * SRAM, where the load stub copied it (stub.S, the image stage in
  * makefile.mk).
  */
 
