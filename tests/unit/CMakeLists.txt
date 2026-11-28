@@ -161,6 +161,29 @@ target_link_libraries(test_crypto_sw_no_mbedtls PRIVATE pb_unit_fakes PkgConfig:
 add_test(NAME unit.test_crypto_sw_no_mbedtls COMMAND test_crypto_sw_no_mbedtls)
 set_tests_properties(unit.test_crypto_sw_no_mbedtls PROPERTIES LABELS unit TIMEOUT 60)
 
+# And with the software MD5 beside Mbed TLS (CONFIG_DRIVERS_CRYPTO_MD5): the
+# host's configuration and that line
+set(PB_WITH_MD5_DIR ${CMAKE_CURRENT_BINARY_DIR}/with_md5)
+file(CONFIGURE OUTPUT ${PB_WITH_MD5_DIR}/config.h
+    CONTENT "${PB_CONFIG_H}\n#define CONFIG_DRIVERS_CRYPTO_MD5 1\n" @ONLY)
+
+add_executable(test_crypto_sw_md5 test_crypto_sw.c ${PROJECT_SOURCE_DIR}/src/crypto_sw.c)
+target_include_directories(test_crypto_sw_md5 BEFORE PRIVATE ${PB_WITH_MD5_DIR})
+target_include_directories(test_crypto_sw_md5 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_crypto_sw_md5 PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
+add_test(NAME unit.test_crypto_sw_md5 COMMAND test_crypto_sw_md5)
+set_tests_properties(unit.test_crypto_sw_md5 PROPERTIES LABELS unit TIMEOUT 60)
+
+# The software MD5 (src/drivers/crypto/md5.c): the conformance suite's hash
+# tests and RFC 1321's own, and Mbed TLS's MD5 to compare with
+pb_unit_test(test_md5
+    SOURCES
+        ${PB_CRYPTO_CONFORMANCE}
+        ${PROJECT_SOURCE_DIR}/src/crypto.c
+        ${PROJECT_SOURCE_DIR}/src/drivers/crypto/md5.c
+    LIBS pb_mbedtls pb_trust_anchors
+)
+
 pb_unit_test(test_mbedtls
     SOURCES
         ${PB_CRYPTO_CONFORMANCE}
