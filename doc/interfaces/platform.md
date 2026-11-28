@@ -734,6 +734,61 @@ Not the platform's to declare:
   address its device is mapped at. Where the arch has an MMU that range is mapped readable: in
   `plat_mmap[]` when it is a SoC region, in the board's `mmap` (5.2) when it isn't.
 
+### 5.4 pb in place [optional]
+
+**Proposed in D-101, a draft to review** (the MCX N port's branch, not part of 3.0.0). The rest
+of section 5 says pb's memory for a platform whose ROM loads pb into RAM; this is the other
+kind.
+
+A platform whose ROM starts an image where it is stored, in storage that is memory mapped, may
+run pb there: its code and its constants stay in that storage, and only what pb writes is in
+RAM. It is the platform's way, for every board of it, and the platform selects `PB_IN_PLACE`
+(6.1). The port's document says why: what the ROM loads and what it doesn't, and the RAM the
+SoC's parts have.
+
+| Value                      | From                | What                                        |
+| -------------------------- | ------------------- | ------------------------------------------- |
+| `PB_ENTRY`                 | Board `makefile.mk` | Where the ROM starts pb: the start of pb in |
+|                            |                     | the storage                                 |
+| `PB_SIZE`                  | Board `makefile.mk` | The room pb has there, without what the     |
+|                            |                     | ROM's container adds. Not derived           |
+| `PB_RAM_BASE`, `_SIZE`     | Board `makefile.mk` | pb's RAM: `.data`, the stack, `.bss`, the   |
+|                            |                     | RAM log                                     |
+| `PB_BUFFERS_BASE`, `_SIZE` | As in 5.1           | The `buffers` region                        |
+
+- **The regions.** The platform's `link.lds` defines `rom` from `PB_ENTRY` and `PB_SIZE`, `ram`
+  from `PB_RAM_BASE` and `_SIZE`, and `buffers`. It `ASSERT`s that `PB_ENTRY` is where the ROM
+  starts an image, that `ram` is memory that works from pb's first instruction and `buffers`
+  memory that works after `plat_init()`, and that the two don't overlap. The Firmware Handoff
+  region is checked against `ram` and `buffers` as in 5.1. The link fails when pb doesn't fit
+  `rom` or `ram`.
+- **The sections.** `src/link_inplace.lds` places the code, the constants (the tasks and the
+  named commands among them, 5.1) and `.data`'s initial values in `rom`; `.data`, the stack,
+  `.bss` and the RAM log in `ram`; `.no_init` in `buffers`. What a section holds is the same
+  list as `src/link.lds`'s, in files both scripts include: a section's contents are never
+  written twice.
+- **`_pb_start` and `_pb_end` are pb's RAM,** from `.data` to the end of the RAM log, and
+  `_buffers_start` and `_buffers_end` the buffers: what an image data region keeps off (5.3).
+  The storage pb runs from is no memory an image is loaded into.
+- **The arch's entry copies `.data`** from where it is loaded to where it is linked, before it
+  clears `.bss` and before anything reads `.data`. Where pb is loaded as it is linked the two
+  places are the same and nothing is copied: one entry for both.
+- **Code in RAM.** What must run while the storage pb runs from can't be read (the end of a
+  flash command, when the flash is that storage) is in the section `.ramfunc`, which is in
+  `ram` and copied with `.data`; where pb runs from RAM it is code like the rest. Such a
+  function calls nothing, reads no constant outside itself and gets the addresses it uses as
+  arguments; it is called by its address, not by a branch from the storage; its waits are
+  bounded by a count (`drivers.md` 3). It is not called before `main()`.
+- **pb doesn't write where it runs.** The platform registers its storage so that a write or
+  an erase of a block in pb's range, from `PB_ENTRY` over `PB_SIZE` and what the ROM's
+  container adds, to the end of its erase unit, returns `-PB_ERR_PARAM` and changes nothing,
+  whoever asks: a host, an install, the board. A board whose table has a partition there
+  clears its `BIO_FLAG_WRITABLE`, so that a host sees that it isn't written and command mode
+  refuses before the driver does. How pb itself is updated is the port's document's.
+- **`pb.bin`** (6.2) is what is in `rom`, from `PB_ENTRY`: the code, the constants, then
+  `.data`'s initial values. The stages add the ROM's header or container, and no loader.
+- **Not with an MMU** for now: `pb_mmu_init()`'s layers (5.2) name pb's sections in one RAM.
+
 ## 6. The build interface
 
 ### 6.1 Kconfig
@@ -749,6 +804,9 @@ Not the platform's to declare:
   arch has an MMU, also the default of `MAX_MMAP_REGIONS` and `MAX_XLAT_TABLES` (5.1, 5.2).
 - `src/plat/<p>/Kconfig.cm`: the choice of command mode's USB port (3.10), shown in the Command
   mode menu.
+- **Proposed in D-101:** a platform that runs pb in place (5.4) selects the hidden
+  `PB_IN_PLACE`. `LINK_FILE`'s default is `src/link_inplace.lds` with it and `src/link.lds`
+  without; the arch that can't run in place refuses the build.
 
 ### 6.2 Image stages
 
@@ -881,6 +939,10 @@ For a new platform, and for a change to one:
 - [ ] `plat_rot` and `plat_slc` only read and write fuses; the rules stay in `rot.c`, `slc.c`.
       EOL is the SoC's own state, or the port's document says why there is none.
 - [ ] The link script has no addresses but the SoC's regions; its `ASSERT`s check the windows.
+- [ ] In place (5.4, proposed in D-101): the port's document says why; `PB_ENTRY` is checked
+      against where the ROM starts an image; nothing of pb but `.ramfunc` runs while its
+      storage can't be read, and `.ramfunc` fetches nothing from it; a write or an erase of
+      pb's own range is refused; `pb.bin` needs no loader.
 - [ ] `plat_mmap[]` holds only SoC regions, with the peripheral buses whole; `pb_mmu_init()` is
       called after DRAM works. Nothing in the platform is written for one board's hardware:
       that is the board's `mmap` (5.2).

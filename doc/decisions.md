@@ -121,6 +121,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-098 | The working records leave the repository         | In force                                           |
 | D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
 | D-100 | The installed source                             | In force; the MCX N port's branch, not 3.0.0       |
+| D-101 | pb in place                                      | Waits: a draft to review; the MCX N port's branch  |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2449,3 +2450,56 @@ erase unit larger than the header is erased, what a read of a torn slot does, an
 speculative mode would cost.
 
 Compatibility: new, off by default; no board or image changes. Code: the MCX N port.
+
+## D-101: pb in place (2026-11-28)
+
+**A draft, to review.** Proposed on the MCX N port's branch, with `platform.md` 5.4 and
+`drivers.md` 3; not part of 3.0.0. A first build of it ran on PoEtato board 1 (`plat-mcxn.md`).
+
+Since 3.0.0 pb runs from RAM on every platform: 2.x's `CONFIG_EXECUTE_IN_FLASH` and its link
+script went when no platform had a flash region (F-428). The MCX N has one. Its ROM starts an
+image where it is, in the internal flash, and copies no signed image to RAM (`plat-mcxn.md` 2),
+so pb in RAM needs a stub that copies it, and RAM for its code beside its data: 258 KiB with
+PoEtato's configuration, 89 KiB of it code and constants, where the parts with 352 KB of RAM
+have 224 KiB of SRAM out of reset. That configuration doesn't link for them. And what pb leaves
+of the RAM is a board's: its own code may be large.
+
+- **A platform may run pb in place:** its code and its constants where the ROM starts it, in
+  storage that is memory mapped, and what it writes in RAM. `.data` is linked for the RAM and
+  loaded behind the constants; the arch's entry copies it before anything reads it.
+- **It is the platform's, not a board's or a product's.** A SoC's ROM starts an image in place
+  or loads it; a platform is linked one way. It selects `PB_IN_PLACE`, which no one is asked,
+  and the link script follows from it. 2.x's `CONFIG_EXECUTE_IN_FLASH` in a configuration stays
+  an error: a 2.x board is ported, not carried over.
+- **The board gives the RAM** as it gives the rest of its memory: `PB_RAM_BASE` and `_SIZE`.
+  `PB_ENTRY` is where the ROM starts pb and `PB_SIZE` the room it has there, both the board's
+  as before.
+- **One list of what a section holds.** The two layouts order pb's sections differently, and
+  2.x had two whole scripts, of which one went stale. Each layout's script is its regions, its
+  order and its segments; what goes into a section is in files both include.
+- **Code that runs while pb's storage can't be read is in RAM,** in a section of its own,
+  copied with `.data`: the end of a flash command, where the flash holds pb. It calls nothing
+  and reads nothing outside itself. Its waits are bounded in turns of their loop, not by
+  `pb_timeout_*()`, whose code is in that storage (`drivers.md` 3). Not the ROM's flash
+  functions, though they are in ROM: pb's driver is the one that is tested, and a port without
+  such a ROM has no other way.
+- **pb doesn't write where it runs.** The platform's flash device refuses a write or an erase
+  of the range pb runs from. pb's own update is the port's to say (the MCX N: a second copy,
+  `plat-mcxn.md` 2).
+- **The arches without an MMU for now** (ARMv8-M, the MCX N). With an MMU the map names pb's
+  sections in RAM (`platform.md` 5.2), and no such platform asks for it.
+
+Why: the family's smaller parts, and RAM left to a board. The ROM verifies pb where it runs,
+with nothing copied between the check and the run. The cost, measured on PoEtato board 1: 28.4
+ms from pb's tick to the jump where pb in RAM takes 24.5, 3.9 ms more, and the stub's copy
+before the tick is gone, about as much; pb's RAM without its buffers 65 KiB where it was 154.
+
+Considered and not taken: pb in RAM with a smaller configuration for the parts with less RAM
+(18 KiB short with a 4 KiB RAM log and 8 KiB command mode buffers, and every addition to pb
+breaks those parts first); both layouts on one platform (twice to test, and the parts with more
+RAM gain nothing from it); the code in the MCX N's RAMX, 96 KiB for 89.
+
+Compatibility: no platform in the tree changes how it is linked, and their `pb.bin` are the
+same, byte for byte, which the change shows. The MCX N port, which no release has, is in place
+only: its stub and `PB_ENTRY` in the SRAM go, and a board of it gives `PB_RAM_BASE` and
+`_SIZE`. Code: the MCX N port's branch.

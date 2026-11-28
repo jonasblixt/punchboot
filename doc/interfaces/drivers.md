@@ -159,6 +159,12 @@ command mode started, the transport is gone by then and pb resets (`board.md` 5.
   spare: a chunk at a time (`platform.md` 3.3, `command-mode.md` 4.6). No driver promises a
   time for a request of any size.
 - **The timeout's arithmetic** is `pb_timeout_*()`'s.
+- **Proposed in D-101: a wait in code that runs from RAM because pb's storage can't be read**
+  (`platform.md` 5.4) can't call `pb_timeout_*()`, whose code is in that storage. It is bounded
+  by a count of its loop's turns: the driver's constant says how many turns a microsecond are
+  more than a core makes, with what one turn costs, so that the bound is the time-out or
+  longer. It returns to code that reports `-PB_ERR_TIMEOUT`, and it leaves the storage
+  readable, by an abort of its own when it must.
 
 What a driver returns:
 
