@@ -12,8 +12,9 @@ is PoEtato, out of the tree (`board.md` 7), with an MCX N247.
 
 | Port | SoCs (Kconfig)                               | Arch                          | Boards               |
 | ---- | -------------------------------------------- | ----------------------------- | -------------------- |
-| mcxn | MCX N24x, N54x, N94x (`PLAT_MCXN`, under     | ARMv8-M Mainline, Secure      | PoEtato (out of the  |
-|      | `SOC_FAMILY_MCX`)                            | state (`ARCH_ARMV8M`)         | tree)                |
+| mcxn | MCX N24x, N52x, N53x, N54x, N94x             | ARMv8-M Mainline, Secure      | PoEtato (out of the  |
+|      | (`PLAT_MCXN`, under `SOC_FAMILY_MCX`); the   | state (`ARCH_ARMV8M`)         | tree)                |
+|      | part's RAM is `MCXN_RAM_512K` or `_352K`     |                               |                      |
 
 The Cortex-M33 has no L1 cache. pb runs in the Secure state, at the Secure aliases (bit 28 set):
 the flash from 0x1000_0000, the SRAM from 0x3000_0000, the peripherals from 0x5000_0000 (RM
@@ -49,8 +50,8 @@ life cycle state.
 **Not yet in the code (the MCX N port):** pb in place, from the flash where the ROM starts it,
 without the stub, as the one layout for these parts. The parts with 1 MB of flash (N526, N536,
 N546, N946) have 352 KB of RAM: RAMA to RAME at 0x2000_0000, 256 KiB, and 224 KiB with the ECC of
-RAMB and RAMX on, which takes RAME1 (RM Table 17). `link.lds` has the 512 KB parts' SRAM. pb with
-PoEtato's configuration takes 258 KiB in RAM, 89 KiB of it code and constants. In place, the end
+RAMB and RAMX on, which takes RAME1 (section 5). pb with PoEtato's configuration takes 258 KiB in
+RAM, 89 KiB of it code and constants, and doesn't link for such a part (section 7). In place, the end
 of a flash command in the bank pb runs from (PERDY's clear, the wait for CCIF) is in RAM; the
 flash is readable until that clear (RM 8.3.2; section 7).
 
@@ -272,9 +273,28 @@ or configure (`platform.md` 4.4 has the lock until the next reset).
 `src/plat/mcxn/link.lds`: pb in the ROM's load window (section 2), the buffers (default 0x3000_0000,
 96 KiB, `makefile.mk`) and the Firmware Handoff region in the SRAM. No DRAM.
 
-The SRAM is RAMA to RAMG, 0x3000_0000 to 0x3006_0000. RAMH (0x3006_0000 to 0x3006_7FFF) holds the
-ECC of RAMB and RAMX out of reset, and an access to it is a bus fault (RM Table 16, note 3; seen on
-board 1, a PoEtato with the MCXN247, 2026-11-27). The link refuses buffers or a region there.
+The SRAM's end is the part's, by its RAM (`MCXN_RAM_512K` or `MCXN_RAM_352K`, the build's
+`MCXN_SRAM_END`; RM Table 17). A part has its RAM in SYSCON `DEVICE_ID0`'s `RAM_SIZE` (RM
+17.4.1.131; PoEtato board 1: 0x0550_008B, 512 KB and 2 MB of flash). The link refuses pb, buffers
+or a region after the end.
+
+| The part's RAM | Parts (flash)                  | The SRAM out of reset, from 0x3000_0000     |
+| -------------- | ------------------------------ | ------------------------------------------- |
+| 512 KB         | N247, N527, N537, N547, N947   | RAMA to RAMG, 384 KiB, to 0x3006_0000. RAMH |
+|                | (2 MB)                         | (to 0x3006_7FFF) holds the ECC of RAMB and  |
+|                |                                | RAMX, and an access to it is a bus fault    |
+|                |                                | (RM Table 16, note 3; seen on board 1, a    |
+|                |                                | PoEtato with the MCXN247, 2026-11-27)       |
+| 352 KB         | N526, N536, N546, N946         | RAMA to RAME0, 224 KiB, to 0x3003_8000.     |
+|                | (1 MB)                         | That ECC takes RAME1 (Table 17, note 3)     |
+
+The ECC of RAMB and RAMX is on out of reset (SYSCON `ECC_ENABLE_CTRL` 0x3, RM 17.4.1.128) and pb
+leaves it on. RAMX, 96 KiB at 0x1400_0000, isn't used.
+
+**Not yet in the code (the MCX N port):** the 1 MB parts' flash. `MCXN_FLASH_SIZE` is 2 MiB and
+`mcxn_flash_init()` registers that; where their second bank is, is to be read from the data
+sheet. No board of this port is in the tree, so `check_link.py` has no case for `link.lds`; its
+checks for a 352 KB part were tried by hand with PoEtato's board (section 7).
 
 ## 6. The image stage
 
@@ -333,3 +353,10 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | while `NVM_CTRL` `FLASH_STALL_EN` is set, as    | sector erased, both read back. With the bit cleared:  |
 | the ROM leaves it (the core waits on its read). | CFSR 0x8200, BFAR at a literal of the code's, the     |
 | A bus fault with the bit cleared                | first read after PERDY's clear                        |
+| The SRAM's end by the part's RAM: PoEtato's     | PoEtato's board, 2026-11-28, built with               |
+| `pb.bin` is the same with `MCXN_RAM_512K`; with | `MCXN_RAM_352K`. Inside that SRAM (pb from            |
+| `MCXN_RAM_352K` the link refuses its memory     | 0x3001_8000 with 124 KiB, the buffers the 96 KiB      |
+| (pb's region, the buffers and the Firmware      | from 0x3000_0000, the region after pb): pb's          |
+| Handoff region after the SRAM's end)            | region is 30656 bytes short and the buffers 4 KiB;    |
+|                                                 | with a 4 KiB RAM log and 8 KiB command mode           |
+|                                                 | buffers, pb's region 18368 bytes short                |

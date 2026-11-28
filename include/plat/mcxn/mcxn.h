@@ -21,8 +21,8 @@
 #define MCXN_IFR0_BANK0_BASE                  0x11000000 /* Flash bank 0 IFR 0, 32 KiB */
 #define MCXN_IFR1_BANK0_BASE                  0x11100000 /* Flash bank 0 IFR 1, 8 KiB */
 #define MCXN_ROM_API_TREE                     0x1303fc00 /* The ROM's API table (SRM 6.2.1) */
-#define MCXN_SRAM_BASE                        0x30000000 /* RAMA to RAMG, 384 KiB */
-#define MCXN_SRAM_END                         0x30060000 /* RAMH: RAMB's and RAMX's ECC */
+#define MCXN_SRAM_BASE                        0x30000000 /* RAMA up */
+#define MCXN_SRAM_END                         CONFIG_MCXN_SRAM_END /* By the part's RAM (Kconfig) */
 
 /* The device's 128-bit UUID, in bank 0's IFR 1 (RM 13.2.2.11, ffr_get_uuid) */
 #define MCXN_UUID                             MCXN_IFR1_BANK0_BASE

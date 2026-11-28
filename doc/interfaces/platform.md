@@ -897,6 +897,6 @@ For a new platform, and for a change to one:
 | Port                                                     | Documented in                                        |
 | -------------------------------------------------------- | ---------------------------------------------------- |
 | imx6ul, imx8m (MQ, MP), imx8x (QXP, DXL), imxrt (RT10xx) | `plat-imx.md`, with each port's conformance          |
-| mcxn (MCX N24x, N54x, N94x), draft                       | `plat-mcxn.md`                                       |
+| mcxn (MCX N24x, N52x, N53x, N54x, N94x), draft           | `plat-mcxn.md`                                       |
 | host (test only)                                         | `testing.md`. It implements what the tests need: the |
 |                                                          | tick, the unique id, the console, reset as `exit()`  |
