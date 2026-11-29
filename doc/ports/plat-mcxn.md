@@ -39,8 +39,9 @@ life cycle state.
   image's length at 0x20, its type at 0x24 (plain), 0 at 0x28 and an execution address of 0 at
   0x34 (in place). `mkimage.py` checks them.
 - `PB_ENTRY` is in the ROM's load window: the SRAM that the ROM's ISP and IAP code don't keep,
-  0x3001_8000 to 0x3006_0000 (RM 14.2.4.2). pb's buffers and the Firmware Handoff region may be
-  elsewhere in the SRAM: they are used once the ROM is done.
+  from 0x3001_8000 to the SRAM's end (RM 14.2.4.2; the end is the part's, section 5). pb's
+  buffers and the Firmware Handoff region may be elsewhere in the SRAM: they are used once the
+  ROM is done.
 - With secure boot, the ROM verifies the whole image in the flash, stub and `pb.bin`, and the
   stub copies those bytes. A signed image keeps the stub: the ROM has no signed load-to-RAM
   image (above).
