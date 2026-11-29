@@ -453,3 +453,9 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | `runBootloader()`'s index for one boot, also    |                                                       |
 | after a watchdog reset; pb and its stub from    |                                                       |
 | bank 1                                          |                                                       |
+| The ECC of RAMB and RAMX off (section 5): with  | PoEtato board 1 (512 KB), 2026-11-29, command mode,   |
+| pb running `ECC_ENABLE_CTRL` is 0x1 and RAMH is | SWD without a halt. The build before: 0x3, and        |
+| RAM; the stub with that write starts pb from    | 0x3006_0000 and 0x3006_7FF8 couldn't be read. This    |
+| bank 1 and from bank 0, which boots the         | one: 0x1, words written at RAMH's start, middle and   |
+| application as before                           | end read back, 0x3006_8000 can't be read. The jump    |
+|                                                 | at 23.6 ms, the handover byte for byte as before      |
