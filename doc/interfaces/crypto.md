@@ -343,7 +343,8 @@ runs it through the crypto API: RFC 1321's test suite; every length from none to
 blocks, split at every place, and a long message in odd pieces, against Mbed TLS's MD5; the
 suite's known answers, splits and `final`'s room; another algorithm refused; no context after
 a `final`; a second registration refused. It has no signatures, no asynchronous update and no
-wait. Not run on a board yet.
+wait. On PoEtato board 1 (2026-11-29) the device's UUID reads the same with it as with Mbed
+TLS's MD5.
 
 The core:
 
