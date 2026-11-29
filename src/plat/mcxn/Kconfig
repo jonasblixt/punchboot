@@ -19,23 +19,25 @@ choice MCXN_RAM
 config MCXN_RAM_512K
     bool "512 KB: N247, N527, N537, N547, N947 (2 MB of flash)"
     help
-        The SRAM at 0x2000_0000 is RAMA to RAMG, 384 KiB: RAMH holds the
-        ECC of RAMB and RAMX out of reset.
+        The SRAM at 0x2000_0000 is RAMA to RAMH, 416 KiB. RAMH holds the
+        ECC of RAMB and RAMX out of reset; pb turns that ECC off first
+        (plat-mcxn.md 5).
 
 config MCXN_RAM_352K
     bool "352 KB: N526, N536, N546, N946 (1 MB of flash)"
     help
-        The SRAM at 0x2000_0000 is RAMA to RAME0, 224 KiB: with the ECC
-        of RAMB and RAMX on, as out of reset, RAME1 isn't accessible.
+        The SRAM at 0x2000_0000 is RAMA to RAME, 256 KiB. The ECC of RAMB
+        and RAMX takes RAME1 out of reset; pb turns that ECC off first
+        (plat-mcxn.md 5).
 endchoice
 
-# The SRAM's end out of reset, at its Secure alias (RM Table 17), for the
-# link (makefile.mk) and mcxn.h
+# The SRAM's end with the ECC of RAMB and RAMX off, at its Secure alias (RM
+# Table 17), for the link (makefile.mk) and mcxn.h
 config MCXN_SRAM_END
     hex
     depends on PLAT_MCXN
-    default 0x30038000 if MCXN_RAM_352K
-    default 0x30060000
+    default 0x30040000 if MCXN_RAM_352K
+    default 0x30068000
 
 menu "Output image"
     depends on PLAT_MCXN

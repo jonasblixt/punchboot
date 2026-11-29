@@ -10,11 +10,12 @@
  * addresses here are the SoC's, at their Secure aliases. No DRAM.
  */
 
-/* The SRAM out of reset, to MCXN_SRAM_END, which the build gives by the
- * part's RAM (CONFIG_MCXN_RAM_*, makefile.mk; RM Table 17). With 512 KB:
- * RAMA to RAMG, to 0x30060000; RAMH, to 0x30067fff, holds the ECC of RAMB
- * and RAMX and isn't RAM then, an access is a bus fault (Table 16, note 3).
- * With 352 KB: RAMA to RAME0, to 0x30038000; that ECC takes RAME1 */
+/* The SRAM, to MCXN_SRAM_END, which the build gives by the part's RAM
+ * (CONFIG_MCXN_RAM_*, makefile.mk; RM Table 17). With 512 KB: RAMA to RAMH,
+ * to 0x30068000. With 352 KB: RAMA to RAME, to 0x30040000. The last block
+ * of each, RAMH or RAME1, holds the ECC of RAMB and RAMX out of reset and
+ * is a bus fault then (Table 16, note 3): the load stub turns that ECC off
+ * before it copies pb, and plat_early_init() does for a pb without it */
 MCXN_SRAM_BASE = 0x30000000;
 
 /* The ROM's load window: the SRAM above what the ROM's ISP and IAP code

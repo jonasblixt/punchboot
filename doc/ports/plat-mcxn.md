@@ -61,12 +61,12 @@ it and without the stub, was drafted, built and run on board 1 on the branch `wo
   USB driver's descriptors for transfers the build never asks for (8 KiB). On board 1 since
   that day: with descriptors for 16 KiB transfers, command mode wrote and verified pb's
   other copy and 300 KB of random bytes.
-- **The parts with 512 KB of RAM** have 384 KiB of SRAM (section 5), which holds it.
+- **The parts with 512 KB of RAM** have 416 KiB of SRAM (section 5), which holds it.
 - **The parts with 1 MB of flash** (N526, N536, N546, N946) have 352 KB of RAM: RAMA to RAME at
-  0x2000_0000, 256 KiB, and 224 KiB with the ECC of RAMB and RAMX on, which takes RAME1
-  (section 5). pb didn't link for such a part when this was decided (section 7). By its
-  sections' sizes it would now: pb proper has 128 KiB there above the ROM's own RAM, and the
-  buffers the 96 KiB below. Not linked for one since.
+  0x2000_0000, 256 KiB, with the ECC of RAMB and RAMX off as pb has it (section 5). pb didn't
+  link for such a part when this was decided (section 7), when it took 258 KiB and had 224.
+  By its sections' sizes it would now: pb proper has 160 KiB there above the ROM's own RAM,
+  and the buffers the 96 KiB below. Not linked for one since.
 - **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
   tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 
@@ -346,18 +346,35 @@ The SRAM's end is the part's, by its RAM (`MCXN_RAM_512K` or `MCXN_RAM_352K`, th
 17.4.1.131; PoEtato board 1: 0x0550_008B, 512 KB and 2 MB of flash). The link refuses pb, buffers
 or a region after the end.
 
-| The part's RAM | Parts (flash)                  | The SRAM out of reset, from 0x3000_0000     |
-| -------------- | ------------------------------ | ------------------------------------------- |
-| 512 KB         | N247, N527, N537, N547, N947   | RAMA to RAMG, 384 KiB, to 0x3006_0000. RAMH |
-|                | (2 MB)                         | (to 0x3006_7FFF) holds the ECC of RAMB and  |
-|                |                                | RAMX, and an access to it is a bus fault    |
-|                |                                | (RM Table 16, note 3; seen on board 1, a    |
-|                |                                | PoEtato with the MCXN247, 2026-11-27)       |
-| 352 KB         | N526, N536, N546, N946         | RAMA to RAME0, 224 KiB, to 0x3003_8000.     |
-|                | (1 MB)                         | That ECC takes RAME1 (Table 17, note 3)     |
+| The part's RAM | Parts (flash)                | The SRAM pb has, from 0x3000_0000     |
+| -------------- | ---------------------------- | ------------------------------------- |
+| 512 KB         | N247, N527, N537, N547, N947 | RAMA to RAMH, 416 KiB, to 0x3006_8000 |
+|                | (2 MB)                       |                                       |
+| 352 KB         | N526, N536, N546, N946       | RAMA to RAME, 256 KiB, to 0x3004_0000 |
+|                | (1 MB)                       |                                       |
 
-The ECC of RAMB and RAMX is on out of reset (SYSCON `ECC_ENABLE_CTRL` 0x3, RM 17.4.1.128) and pb
-leaves it on. RAMX, 96 KiB at 0x1400_0000, isn't used.
+**pb turns the ECC of RAMB and RAMX off.** The RAM blocks' ECC is SYSCON `ECC_ENABLE_CTRL` (RM
+4.4.1, 17.4.1.128), 0x3 out of reset:
+
+- **RAMA's ECC** (bit 0) is the block's own and takes no RAM. pb leaves it on.
+- **RAMB's and RAMX's** (bit 1) keeps its bits in another RAM block, which is no RAM while it
+  is on: RAMH with 512 KB, RAME1 with 352 KB. An access to that block is a bus fault then (RM
+  Table 16, note 3; seen on board 1, a PoEtato with the MCXN247, 2026-11-27).
+- **RAMC to RAMF** have theirs off out of reset; on, it would take RAMG.
+
+pb's code and data are in RAM for a boot's time, a copy of the flash made moments before, and
+what it loads is verified by its hash: the ECC protects nothing of pb's that matters, and its
+block is the last 32 KiB of the SRAM. So the load stub writes 0x1 to the register before it
+copies pb, which may then be anywhere in the SRAM, and `plat_early_init()` writes it again for
+a pb that was started without the stub. Neither RAMB nor RAMX holds anything of pb's then.
+A reset puts the register back, and the ROM runs with its own setting.
+
+What the next stage does with the ECC is its own: it finds RAMA's on and the others' off.
+A block whose ECC is turned on reads as errors until it is written, so a next stage that wants
+it turns it on before it uses that RAM, and reads pb's handover first if that is in a block
+that becomes ECC bits.
+
+RAMX, 96 KiB at 0x1400_0000, isn't used.
 
 **Not yet in the code (the MCX N port):** the 1 MB parts' flash. `MCXN_FLASH_SIZE` is 2 MiB and
 `mcxn_flash_init()` registers that; where their second bank is, is to be read from the data

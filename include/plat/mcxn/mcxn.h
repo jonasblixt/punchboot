@@ -75,6 +75,12 @@
 #define MCXN_CLOCK_CTRL_FRO12MHZ_ENA          (1u << 3) /* FRO_12M to the flash, the LPTMRs */
 #define MCXN_CLOCK_CTRL_CLKIN_ENA_FM_USBH_LPT (1u << 1)
 #define MCXN_SYSCON_CTIMERGLOBALSTARTEN       (MCXN_SYSCON_BASE + 0xe40)
+/* The RAM blocks' ECC (RM 4.4.1, 17.4.1.128), 0x3 out of reset. RAMA's is
+ * its own; the others' bits take RAM blocks: RAMB's and RAMX's take RAMH,
+ * or RAME1 on a part with 352 KB */
+#define MCXN_SYSCON_ECC_ENABLE_CTRL           (MCXN_SYSCON_BASE + 0xe44)
+#define MCXN_ECC_ENABLE_RAMA                  (1u << 0)
+#define MCXN_ECC_ENABLE_RAMB_RAMX             (1u << 1)
 #define MCXN_SYSCON_DEVICE_ID0                (MCXN_SYSCON_BASE + 0xff8)
 #define MCXN_SYSCON_DIEID                     (MCXN_SYSCON_BASE + 0xffc)
 #define MCXN_SYSCON_ELS_AS_BOOT_LOG(n)        (MCXN_SYSCON_BASE + 0x9e8 + 4 * (n)) /* The ROM's */
