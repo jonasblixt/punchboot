@@ -195,10 +195,22 @@ static void rom_log_init(void)
     status.rom_log = (mcxn_rom_log_init(&state) == PB_OK);
 }
 
+/*
+ * The ECC of RAMB and RAMX off (plat-mcxn.md 5): it is on out of reset and
+ * takes a RAM block for its bits, and pb is in RAM for a boot's time only.
+ * The load stub did this before it copied pb; this is for a pb that was
+ * started without it. RAMA's ECC takes no RAM and stays on.
+ */
+static void ram_ecc_off(void)
+{
+    mmio_write_32(MCXN_SYSCON_ECC_ENABLE_CTRL, MCXN_ECC_ENABLE_RAMA);
+}
+
 int plat_early_init(void)
 {
     int rc;
 
+    ram_ecc_off();
     rom_log_init();
     glitch_detectors_off();
 

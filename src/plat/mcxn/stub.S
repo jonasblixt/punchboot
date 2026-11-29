@@ -14,6 +14,11 @@
  * MSP and the reset handler from its vector table. Interrupts stay as the
  * ROM left them, masked by nothing pb enabled.
  *
+ * First it turns off the ECC of RAMB and RAMX, which is on out of reset and
+ * takes a RAM block for its bits (plat-mcxn.md 5): RAMH with 512 KB of RAM,
+ * RAME1 with 352 KB. pb may then be anywhere in the SRAM, that block too.
+ * RAMA's ECC, which takes no RAM, stays on.
+ *
  * Built by the platform's image stage (makefile.mk) with STUB_BASE, the
  * flash address the ROM starts it at, STUB_SIZE, where pb.bin starts after
  * it, PB_ENTRY and PB_BIN_SIZE (a multiple of 4).
@@ -46,6 +51,10 @@ stub_vectors:
 .text
 .thumb_func
 stub_reset:
+    ldr     r0, =0x50000e44       /* SYSCON ECC_ENABLE_CTRL (RM 17.4.1.128) */
+    movs    r1, #1                /* RAMA's ECC alone */
+    str     r1, [r0]
+
     ldr     r0, =STUB_BASE + STUB_SIZE
     ldr     r1, =PB_ENTRY
     ldr     r2, =PB_BIN_SIZE
