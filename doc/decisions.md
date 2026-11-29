@@ -123,8 +123,9 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-100 | The installed source                             | In force; the MCX N port's branch, not 3.0.0       |
 | D-101 | pb in place on the MCX N, a draft                | Closed by D-103: not taken                         |
 | D-102 | pb's two copies and its trial update, a draft    | Closed by D-103: not taken                         |
-| D-103 | The MCX N: pb in RAM, both copies written        | In force; its text not reviewed; the MCX N port's  |
-|       |                                                  | branch, not 3.0.0                                  |
+| D-103 | The MCX N: pb in RAM, both copies written        | Narrowed by D-104 (the RAM it costs); its text not |
+|       |                                                  | reviewed; the MCX N port's branch, not 3.0.0       |
+| D-104 | The MCX N: the ECC of RAMB and RAMX off          | In force; the MCX N port's branch, not 3.0.0       |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2555,3 +2556,59 @@ Considered and not taken:
   board's `board-degraded` is there already.
 
 Compatibility: nothing changes outside the MCX N port. Nothing on the wire or in the handover.
+
+## D-104: On the MCX N pb turns the ECC of RAMB and RAMX off, and has the whole SRAM (2026-11-29)
+
+Narrows D-103: the RAM that pb in RAM costs, and which parts hold it. The MCX N port's
+branch, not part of 3.0.0.
+
+Out of reset the MCX N has ECC on for three of its RAM blocks. RAMA's is the block's own.
+RAMB's and RAMX's keeps its bits in another RAM block, which is no RAM while that ECC is on:
+RAMH on a part with 512 KB of RAM, RAME1 on one with 352 KB. That block is the SRAM's last
+32 KiB (`plat-mcxn.md` 5).
+
+- **pb turns the ECC of RAMB and RAMX off.** The load stub writes the register before it
+  copies pb, so pb may be anywhere in the SRAM, and `plat_early_init()` writes it again for a
+  pb that was started without the stub.
+- **RAMA's ECC stays on.** It takes no RAM.
+- **Why pb doesn't need it:** its code and data are in RAM for a boot's time, about 25 ms on
+  PoEtato, a copy of the flash made moments before. What it loads is verified by its hash.
+- **The next stage's ECC is its own.** It finds RAMA's on and the others' off. A reset puts
+  the register back, and the ROM runs with its own setting.
+
+What D-103 accepted as "The RAM" reads like this now:
+
+- **pb takes 207.7 KiB** with PoEtato's configuration, where D-103 had 258: 119.7 KiB of pb
+  proper and 88 KiB of buffers (`plat-mcxn.md` 2 has what went). With the Firmware Handoff
+  region, 211.7 KiB.
+- **The parts with 512 KB of RAM have 416 KiB of SRAM,** where D-103 had 384.
+- **The parts with 352 KB have 256 KiB,** where D-103 had 224, and PoEtato's pb links for
+  one: the buffers in the 96 KiB below pb, pb proper in the 156 KiB from 0x3001_8000, the
+  region in the last 4 KiB. That leaves 44 KiB. D-103's "pb gets smaller, or runs in place"
+  isn't needed for the link.
+- **That link wasn't run.** No board with such a part is at hand. Its buffers are in the RAM
+  the ROM keeps for itself while it runs (RM Table 173, 0x2000_8000 to 0x2001_7FFF), and pb
+  calls the ROM's flash code while it uses them. Whether those calls use that RAM wasn't
+  tried: PoEtato has nothing of pb's there. Without those 64 KiB the part has 192 KiB for pb,
+  about 20 KiB less than it takes.
+
+Accepted with it:
+
+- **A next stage that wants ECC on its RAM turns it on itself,** before it uses that RAM: a
+  block whose ECC is turned on reads as errors until it is written. pb can't do it for the
+  next stage, since it runs from those blocks. The next stage also reads pb's handover first
+  if that is in a block that becomes ECC bits.
+
+Considered and not taken:
+
+- **Leaving the ECC as the ROM has it:** it covers two blocks pb doesn't use on PoEtato, and
+  costs 32 KiB that the parts with 352 KB need.
+- **All of it off, RAMA's too:** RAMA's costs nothing. Left on, RAMA is where a handover
+  would stay valid for a next stage that turns the other blocks' ECC on.
+
+Verified on PoEtato board 1, a part with 512 KB (2026-11-29, `plat-mcxn.md` 7): the register
+and RAMH with pb running, and a boot from each bank.
+
+Compatibility: nothing changes outside the MCX N port. A next stage that counted on the ECC
+of RAMB and RAMX being on finds it off; none is known, and NXP's start-up code turns all of
+it off itself.

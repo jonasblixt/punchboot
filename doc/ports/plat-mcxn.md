@@ -66,8 +66,10 @@ it and without the stub, was drafted, built and run on board 1 on the branch `wo
 - **The parts with 1 MB of flash** (N526, N536, N546, N946) have 352 KB of RAM: RAMA to RAME at
   0x2000_0000, 256 KiB, with the ECC of RAMB and RAMX off as pb has it (section 5). pb didn't
   link for such a part when this was decided (section 7), when it took 258 KiB and had 224.
-  By its sections' sizes it would now: pb proper has 160 KiB there above the ROM's own RAM,
-  and the buffers the 96 KiB below. Not linked for one since.
+  It links for one now (D-104, section 7): the buffers in the 96 KiB below pb, which is the
+  ROM's own RAM and RAMA, pb proper in the 156 KiB above, the Firmware Handoff region in the
+  last 4 KiB. Not run on such a part, and whether the ROM's flash code uses its own RAM
+  while pb's buffers are there wasn't tried.
 - **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
   tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 
@@ -460,3 +462,8 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | bank 1 and from bank 0, which boots the         | one: 0x1, words written at RAMH's start, middle and   |
 | application as before                           | end read back, 0x3006_8000 can't be read. The jump    |
 |                                                 | at 23.6 ms, the handover byte for byte as before      |
+| PoEtato's pb links for a part with 352 KB of    | PoEtato's board, 2026-11-29, a trial build with       |
+| RAM, with the ECC of RAMB and RAMX off (section | `MCXN_RAM_352K`: pb from 0x3001_8000 with 156 KiB     |
+| 5) and the buffers below pb                     | (122560 bytes used), the buffers the 96 KiB from      |
+|                                                 | 0x3000_0000 (90112 used), the region at 0x3003_F000.  |
+|                                                 | Linked only: no such part at hand                     |
