@@ -51,10 +51,18 @@
 #define EP_IS_IN(ep) ((ep) & 1)
 
 /* The driver's longest transfer and its transfer descriptors */
-#define MAX_LENGTH   (4 * 1024 * 1024)
-#define NO_OF_DTDS   ((MAX_LENGTH + 4 * PAGE - 1) / (4 * PAGE) + 1)
-#define NO_OF_DQHS   16
-#define LINE         PB_DMA_ALIGN
+/* The driver's limit: the larger of command mode's buffer and the boot's
+ * piece (usb.md 2.3). 4 MiB with the host's configuration; 128 KiB in the
+ * test's second build (test_imx_ci_udc_128k), which every transfer of the
+ * tests fits */
+#if CONFIG_CM_BUF_SIZE_KiB >= CONFIG_BOOT_LOAD_CHUNK_kB
+#define MAX_LENGTH ((size_t)CONFIG_CM_BUF_SIZE_KiB * 1024)
+#else
+#define MAX_LENGTH ((size_t)CONFIG_BOOT_LOAD_CHUNK_kB * 1024)
+#endif
+#define NO_OF_DTDS ((MAX_LENGTH + 4 * PAGE - 1) / (4 * PAGE) + 1)
+#define NO_OF_DQHS 16
+#define LINE       PB_DMA_ALIGN
 
 /* The controller reads and writes RAM, behind the driver's cache */
 static void ram_read(uintptr_t addr, void *dst, size_t length)

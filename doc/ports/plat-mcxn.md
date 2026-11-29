@@ -52,14 +52,19 @@ it and without the stub, was drafted, built and run on board 1 on the branch `wo
 (D-101). It wasn't taken: pb in place can't write the copy it runs from, and what that led to
 (D-102) came to much more than the stub.
 
-- **What the stub costs is RAM.** pb with PoEtato's configuration takes 258 KiB in RAM, 89 KiB
-  of it code and constants. In place it took 169 KiB. The RAM is the next stage's again after
-  the jump.
+- **What the stub costs is RAM.** pb with PoEtato's configuration took 258 KiB in RAM, 89 KiB
+  of it code and constants, when this was decided. In place it took 169 KiB. The RAM is the
+  next stage's again after the jump.
+- **It takes 207.7 KiB since 2026-11-29:** 119.7 KiB of pb proper, with its stack and its
+  RAM log, and 88 KiB of buffers. What went: Mbed TLS (pb's own MD5, 18.7 KiB), the board's
+  filesystem commands and littlefs (19.8 KiB, a build option of the board's now), and the
+  USB driver's descriptors for transfers the build never asks for (8 KiB).
 - **The parts with 512 KB of RAM** have 384 KiB of SRAM (section 5), which holds it.
 - **The parts with 1 MB of flash** (N526, N536, N546, N946) have 352 KB of RAM: RAMA to RAME at
   0x2000_0000, 256 KiB, and 224 KiB with the ECC of RAMB and RAMX on, which takes RAME1
-  (section 5). pb doesn't link for such a part today (section 7). For one, pb gets smaller or
-  runs in place as D-101 drafted.
+  (section 5). pb didn't link for such a part when this was decided (section 7). By its
+  sections' sizes it would now: pb proper has 128 KiB there above the ROM's own RAM, and the
+  buffers the 96 KiB below. Not linked for one since.
 - **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
   tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 

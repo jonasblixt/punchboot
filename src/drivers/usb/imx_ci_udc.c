@@ -16,8 +16,9 @@
  * - It only supports device mode.
  *
  * - A bulk transfer is at most IMX_CI_UDC_MAX_XFER_BYTES, the driver's own
- *   limit: what its transfer descriptors hold, five 4 KiB pages each. A
- *   longer one is refused (usb.md 2.3, 4.3).
+ *   limit: what its transfer descriptors hold, five 4 KiB pages each. It
+ *   has the descriptors for the longest transfer the build asks for, and no
+ *   more. A longer one is refused (usb.md 2.3, 4.3).
  *
  */
 
@@ -45,25 +46,49 @@
 #define DTD_PACKET_BYTES          512
 
 /*
- * The longest bulk transfer, the driver's own limit (usb.md 2.3, 4.3):
- * command mode's buffer and the boot's piece, 4 MiB on jiffy and the 8DXL
- * EVK, 32 and 4 KiB on the RT1060 EVK. From any start: a descriptor holds
- * four pages and more, cut to whole packets, at least four pages; the last
- * one less.
+ * The longest bulk transfer, the driver's own limit (usb.md 2.3, 4.3). The
+ * stack asks for command mode's buffer and the boot's piece and nothing
+ * longer, so the limit is the larger of the two: 4 MiB on jiffy and the
+ * 8DXL EVK, 32 KiB on the RT1060 EVK. The descriptors are for that and no
+ * more: 4 MiB takes 257 of them, 8 KiB of RAM, where a board with buffers of
+ * 16 KiB needs two. 4 MiB is the most, and what a build with neither option
+ * has.
+ *
+ * From any start: a descriptor holds four pages and more, cut to whole
+ * packets, at least four pages; the last one less.
  */
-#define IMX_CI_UDC_MAX_XFER_BYTES (4 * 1024 * 1024)
+#define IMX_CI_UDC_XFER_LIMIT_KiB 4096
+
+#ifdef CONFIG_CM_BUF_SIZE_KiB
+#define XFER_CM_KiB CONFIG_CM_BUF_SIZE_KiB
+#else
+#define XFER_CM_KiB 0
+#endif
+#ifdef CONFIG_BOOT_LOAD_CHUNK_kB
+#define XFER_BOOT_KiB CONFIG_BOOT_LOAD_CHUNK_kB
+#else
+#define XFER_BOOT_KiB 0
+#endif
+
+#if XFER_CM_KiB > IMX_CI_UDC_XFER_LIMIT_KiB
+#error "CONFIG_CM_BUF_SIZE_KiB: above the ChipIdea's longest transfer"
+#endif
+#if XFER_BOOT_KiB > IMX_CI_UDC_XFER_LIMIT_KiB
+#error "CONFIG_BOOT_LOAD_CHUNK_kB: above the ChipIdea's longest transfer"
+#endif
+
+#if XFER_CM_KiB == 0 && XFER_BOOT_KiB == 0
+#define IMX_CI_UDC_MAX_XFER_KiB IMX_CI_UDC_XFER_LIMIT_KiB
+#elif XFER_CM_KiB >= XFER_BOOT_KiB
+#define IMX_CI_UDC_MAX_XFER_KiB XFER_CM_KiB
+#else
+#define IMX_CI_UDC_MAX_XFER_KiB XFER_BOOT_KiB
+#endif
+
+#define IMX_CI_UDC_MAX_XFER_BYTES ((size_t)IMX_CI_UDC_MAX_XFER_KiB * 1024)
 #define DTD_MIN_BYTES             ((DTD_NO_OF_PAGES - 1) * DTD_PAGE_SIZE)
 #define IMX_CI_UDC_NO_OF_DESCRIPTORS \
     ((IMX_CI_UDC_MAX_XFER_BYTES + DTD_MIN_BYTES - 1) / DTD_MIN_BYTES + 1)
-
-#ifdef CONFIG_CM_BUF_SIZE_KiB
-PB_STATIC_ASSERT((unsigned long long)CONFIG_CM_BUF_SIZE_KiB * 1024 <= IMX_CI_UDC_MAX_XFER_BYTES,
-                 "CONFIG_CM_BUF_SIZE_KiB: above the ChipIdea's longest transfer");
-#endif
-#ifdef CONFIG_BOOT_LOAD_CHUNK_kB
-PB_STATIC_ASSERT((unsigned long long)CONFIG_BOOT_LOAD_CHUNK_kB * 1024 <= IMX_CI_UDC_MAX_XFER_BYTES,
-                 "CONFIG_BOOT_LOAD_CHUNK_kB: above the ChipIdea's longest transfer");
-#endif
 
 /* Endpoint 0's transfers: what the stack sends there is a descriptor or a
  * status, the longest a string descriptor, 255 bytes (usbd.c). Its bounce
