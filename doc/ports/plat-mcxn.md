@@ -59,7 +59,9 @@ it and without the stub, was drafted, built and run on board 1 on the branch `wo
   stage's again after the jump.
 - **The parts with 512 KB of RAM** have 416 KiB of SRAM (section 5), which holds it.
 - **The parts with 352 KB of RAM** (N526, N536, N546, N946) have 256 KiB. PoEtato's pb links
-  for one and wasn't run on one (D-104, section 7).
+  for one and wasn't run on one (D-104, section 7). Its buffers are then in the RAM the ROM
+  uses while it runs (RM Table 173). pb runs with them there on board 1, a part with 512 KB
+  (section 7): pb calls the ROM only to write the CMPA or the CFPA (`ifr_rom.c`).
 - **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
   tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 
@@ -447,3 +449,12 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | 5) and the buffers below pb                     | (122560 bytes used), the buffers the 96 KiB from      |
 |                                                 | 0x3000_0000 (90112 used), the region at 0x3003_F000.  |
 |                                                 | Linked only: no such part at hand                     |
+| pb's buffers in the RAM the ROM uses while it   | PoEtato board 1, 2026-11-29, PoEtato's pb with the    |
+| runs (0x2000_8000 to 0x2001_7FFF), as on a part | buffers at 0x3000_0000, 96 KiB: the jump at 23.8 ms;  |
+| with 352 KB: a boot, command mode's writes, an  | 300 KB to the spare, read back over SWD; the slot     |
+| install. The ROM's `flash_init`, `ffr_init` and | installed again, byte for byte as before. The ROM's   |
+| `ffr_infield_page_write` neither read nor write | calls with data watchpoints on 0x2000_0000 to         |
+| that RAM                                        | 0x2001_7FFF, both aliases, a CFPA page written (pb's  |
+|                                                 | fuse write called over SWD): 0, nothing matched. Not  |
+|                                                 | tried: the ROM's write of the CMPA. The ROM's code is |
+|                                                 | execute-only and reads as zeros                       |
