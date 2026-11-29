@@ -52,14 +52,14 @@ it and without the stub, was drafted, built and run on board 1 on the branch `wo
 (D-101). It wasn't taken: pb in place can't write the copy it runs from, and what that led to
 (D-102) came to much more than the stub.
 
-- **What the stub costs is RAM.** pb with PoEtato's configuration takes 258 KiB in RAM, 89 KiB
-  of it code and constants. In place it took 169 KiB. The RAM is the next stage's again after
-  the jump.
+- **What the stub costs is RAM.** pb with PoEtato's configuration takes 207.7 KiB: 119.7 KiB
+  of pb proper, with its stack and its RAM log, and 88 KiB of buffers. The code and constants
+  are 72 KiB of it, which a pb in place leaves in the flash (D-101). The RAM is the next
+  stage's again after the jump.
 - **The parts with 512 KB of RAM** have 384 KiB of SRAM (section 5), which holds it.
-- **The parts with 1 MB of flash** (N526, N536, N546, N946) have 352 KB of RAM: RAMA to RAME at
-  0x2000_0000, 256 KiB, and 224 KiB with the ECC of RAMB and RAMX on, which takes RAME1
-  (section 5). pb doesn't link for such a part today (section 7). For one, pb gets smaller or
-  runs in place as D-101 drafted.
+- **The parts with 352 KB of RAM** (N526, N536, N546, N946) have 224 KiB of SRAM (section 5).
+  By its sections' sizes pb fits there: pb proper has 128 KiB above the ROM's own RAM, and
+  the buffers the 96 KiB below. Not linked for one.
 - **Boot time** is about the same either way from the ROM's jump: in place 28.4 ms from pb's
   tick, in RAM 24.5 ms after the stub's copy of 4.5 to 5.3 ms (board 1, 2026-11-28).
 
@@ -422,3 +422,6 @@ then `pb.bin`, for the internal flash's offset 0. The inputs, set with `?=`: `MC
 | 1 with the log's line and `board-degraded` in   | sector erased `0x04040001`, no CFPA page. To the jump |
 | the handover; bank 0's copy written again from  | 24.4 ms from bank 0, 32.1 ms from bank 1              |
 | there                                           |                                                       |
+| The ChipIdea's transfer descriptors sized for   | PoEtato board 1, 2026-11-29, descriptors for 16 KiB   |
+| the build's longest transfer (section 3)        | transfers: command mode wrote and verified pb's other |
+|                                                 | copy and 300 KB of random bytes                       |

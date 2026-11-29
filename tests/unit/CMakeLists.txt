@@ -929,6 +929,38 @@ target_include_directories(test_imx_ci_udc PRIVATE
 target_compile_options(test_imx_ci_udc PRIVATE -fno-pie)
 target_link_options(test_imx_ci_udc PRIVATE -no-pie)
 
+# The same with a boot's piece of 128 KiB where the host's configuration has
+# 4 MiB: the driver's longest transfer and its descriptors follow the build
+# (usb.md 2.3), and the tests' transfers still fit
+string(REPLACE "#define CONFIG_BOOT_LOAD_CHUNK_kB 4096\n"
+    "#define CONFIG_BOOT_LOAD_CHUNK_kB 128\n"
+    PB_CONFIG_H_128K "${PB_CONFIG_H}")
+if(PB_CONFIG_H_128K STREQUAL PB_CONFIG_H)
+    message(FATAL_ERROR "configs/host_defconfig: CONFIG_BOOT_LOAD_CHUNK_kB is not 4096")
+endif()
+set(PB_128K_DIR ${CMAKE_CURRENT_BINARY_DIR}/load_chunk_128k)
+file(CONFIGURE OUTPUT ${PB_128K_DIR}/config.h CONTENT "${PB_CONFIG_H_128K}" @ONLY)
+
+add_executable(test_imx_ci_udc_128k test_imx_ci_udc.c
+    ${PB_DMA_MODEL}
+    fakes/regs.c
+    ${PROJECT_SOURCE_DIR}/src/delay.c
+    ${PROJECT_SOURCE_DIR}/src/drivers/usb/imx_ci_udc.c
+)
+target_include_directories(test_imx_ci_udc_128k BEFORE PRIVATE
+    ${PB_128K_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/fakes/mmio
+)
+target_include_directories(test_imx_ci_udc_128k PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/drivers/usb
+)
+target_link_libraries(test_imx_ci_udc_128k PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
+target_compile_options(test_imx_ci_udc_128k PRIVATE -fno-pie)
+target_link_options(test_imx_ci_udc_128k PRIVATE -no-pie)
+add_test(NAME unit.test_imx_ci_udc_128k COMMAND test_imx_ci_udc_128k)
+set_tests_properties(unit.test_imx_ci_udc_128k PROPERTIES LABELS unit TIMEOUT 60)
+
 pb_unit_test(test_mmc_core SOURCES
     ${PROJECT_SOURCE_DIR}/src/bio.c
     ${PROJECT_SOURCE_DIR}/src/drivers/mmc/mmc_core.c
