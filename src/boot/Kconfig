@@ -68,44 +68,38 @@ config BOOT_LINUX
         tree with pb's /chosen. A board delivers it directly, or through
         TF-A (BOOT_ATF).
 
-config BOOT_FH
-    bool "Firmware Handoff, generic"
-    select BOOT_DTB
+config BOOT_GENERIC
+    bool "Generic, pb's block"
     help
-        The generic handover (boot/fh.h, BOOT_HANDOVER_FH()): Arm's
-        Firmware Handoff, for any next stage: an RTOS, an application, a
-        hypervisor, a stage that parses a device tree. The next stage gets
-        the specification's registers and a transfer list (boot/pb_fh.h).
-        The list holds the image's device tree, with pb's /chosen, when
-        the board names a device tree part, and pb's structure when it
-        names none. On ARMv7-M the registers are AArch32's. A board
-        delivers it directly, or through TF-A (BOOT_ATF).
+        The generic handover (boot/generic.h, BOOT_HANDOVER_GENERIC()):
+        pb's own block (boot.md 5.4), for a next stage that takes no
+        device tree: an RTOS, an application, a hypervisor. The next stage
+        gets the block's address in its first register and its magic in
+        the second, on every arch, and pb's information in the block's
+        entries (boot/pb_handover.h). A board delivers it directly, or
+        through TF-A (BOOT_ATF). A next stage that takes a device tree
+        uses the image handover (BOOT_LINUX).
 
-        The tag of pb's structure isn't allocated in the specification
-        yet: see PB_FH_TAG_HANDOVER in boot/pb_fh.h before a product
-        relies on it.
-
-config BOOT_FH_REGION_BASE
-    hex "Transfer list region: address"
-    depends on BOOT_FH
+config BOOT_GENERIC_REGION_BASE
+    hex "pb's block's region: address"
+    depends on BOOT_GENERIC
     default 0x0
     help
-        The transfer list is in a region of the board's (boot.md 5.4):
-        memory that works after plat_init(), outside pb, its buffers and
-        the board's image data regions. Not 0, and 8-byte aligned. There
-        is no default: with 0 the build stops.
+        pb's block is in a region of the board's (boot.md 5.4): memory
+        that works after plat_init(), outside pb, its buffers and the
+        board's image data regions. Not 0, and 8-byte aligned. There is
+        no default: with 0 the build stops.
 
         The images' memory maps keep the region free until the next stage
-        has read or moved the list: it is fixed once a product ships.
+        has read or moved the block: it is fixed once a product ships.
 
-config BOOT_FH_REGION_SIZE
-    hex "Transfer list region: size"
-    depends on BOOT_FH
+config BOOT_GENERIC_REGION_SIZE
+    hex "pb's block's region: size"
+    depends on BOOT_GENERIC
     default 0x0
     help
-        A multiple of 8. The least is 192 bytes, which hold pb's
-        structure. With a device tree part: the list's headers (32
-        bytes), the device tree and BOOT_DTB_HEADROOM.
+        A multiple of 8. The least is 184 bytes, which hold the block's
+        header and pb's structure.
 
 config BOOT_DTB_HEADROOM
     int "Device tree headroom (bytes)"
@@ -123,10 +117,6 @@ config BOOT_DTB_HEADROOM
         order growing only changes its size in the header. A device tree
         built with the properties and free space for them (dtc -p) doesn't
         need it, set 0 then.
-
-        Firmware Handoff (BOOT_FH) copies the device tree into its transfer
-        list and grows the copy by as much: the room is the list's region's
-        then, and none is needed after the part.
 
         With 0, a device tree that was built for an older pb has no room
         for the three new properties. They take 138 bytes together (with

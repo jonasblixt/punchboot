@@ -17,7 +17,7 @@
 
 /*
  * A condition checked when the file is compiled, in C and in C++: a header a
- * next stage in C++ reads (boot/pb_fh.h, which has the same definition for a
+ * next stage in C++ reads (boot/pb_handover.h, which has the same definition for a
  * next stage that has only that header) can't use _Static_assert.
  */
 #ifndef PB_STATIC_ASSERT

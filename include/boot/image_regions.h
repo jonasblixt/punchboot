@@ -51,8 +51,8 @@ struct boot_image_region {
  * any image is read.
  *
  * No region is empty or wraps, each is inside what the arch can address, and
- * none overlaps 'pb', 'buffers', the Firmware Handoff region or bl_params'
- * region. A list that fails is no list: nothing is loaded.
+ * none overlaps 'pb', 'buffers', the generic handover's region or
+ * bl_params' region. A list that fails is no list: nothing is loaded.
  *
  * @param[in] regions The board's list, or NULL: nothing is loaded, only a
  *  partition that is booted in place boots

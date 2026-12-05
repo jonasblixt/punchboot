@@ -339,8 +339,8 @@ static void test_dtb_larger_than_optees_room(void **state)
     assert_int_equal(enter_calls + jump_calls, 0);
 }
 
-/* The image handover only: OP-TEE takes no normal world entry with a
- * transfer list on AArch32 (boot.md 5.7) */
+/* The image handover only: OP-TEE enters the normal world with r0 = 0,
+ * where the generic handover has its block (boot.md 5.7) */
 static void test_takes_the_image_handover_only(void **state)
 {
     static const struct boot_handover_ops other = { 0 };

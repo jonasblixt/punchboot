@@ -334,7 +334,7 @@ set(PB_TEST_MEMORY
 target_link_options(test_image_helpers PRIVATE ${PB_TEST_MEMORY})
 
 # The same with what a handover writes outside the parts, which pb-host has
-# none of: the Firmware Handoff region (boot.md 5.4) and a platform's region
+# none of: the generic handover's region (boot.md 5.4) and a platform's region
 # for bl_params (platform.md 5.3), both between the suite's two image data
 # regions
 add_executable(test_image_helpers_handover test_image_helpers.c
@@ -342,9 +342,9 @@ add_executable(test_image_helpers_handover test_image_helpers.c
     ${PROJECT_SOURCE_DIR}/src/crypto.c
 )
 target_compile_definitions(test_image_helpers_handover PRIVATE
-    CONFIG_BOOT_FH=1
-    CONFIG_BOOT_FH_REGION_BASE=0x52000000
-    CONFIG_BOOT_FH_REGION_SIZE=0x10000
+    CONFIG_BOOT_GENERIC=1
+    CONFIG_BOOT_GENERIC_REGION_BASE=0x52000000
+    CONFIG_BOOT_GENERIC_REGION_SIZE=0x10000
     PLAT_BL_PARAMS_BASE=0x56000000
     PLAT_BL_PARAMS_SIZE=512
 )
@@ -370,103 +370,95 @@ target_link_libraries(test_image_armv7 PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
 add_test(NAME unit.test_image_armv7 COMMAND test_image_armv7)
 set_tests_properties(unit.test_image_armv7 PROPERTIES LABELS unit TIMEOUT 60)
 
-# The generic handover, Firmware Handoff (boot.md 5.4), isn't in pb-host. Its
-# test gets the option and a region, which the test maps where the build has
-# it. Built once per register convention: AArch64's as the host is
-# configured, AArch32's (ARMv7-A) and pb's extension of it to ARMv7-M
-function(pb_fh_test name)
-    add_executable(${name} test_fh.c
-        ${PROJECT_SOURCE_DIR}/src/boot/dtb.c
-        ${PROJECT_SOURCE_DIR}/src/boot/fh.c
-    )
-    target_compile_definitions(${name} PRIVATE
-        CONFIG_BOOT_FH=1
-        CONFIG_BOOT_FH_REGION_BASE=0x52000000
-        CONFIG_BOOT_FH_REGION_SIZE=0x10000
-        ${ARGN}
-    )
-    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(${name} PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
-    add_test(NAME unit.${name} COMMAND ${name})
-    set_tests_properties(unit.${name} PROPERTIES LABELS unit TIMEOUT 60)
-endfunction()
+# The generic handover, pb's block (boot.md 5.4), isn't in pb-host. Its test
+# gets the option and a region, which the test maps where the build has it.
+# Its registers are the same on every arch: built once
+add_executable(test_generic test_generic.c
+    ${PROJECT_SOURCE_DIR}/src/boot/generic.c
+)
+target_compile_definitions(test_generic PRIVATE
+    CONFIG_BOOT_GENERIC=1
+    CONFIG_BOOT_GENERIC_REGION_BASE=0x52000000
+    CONFIG_BOOT_GENERIC_REGION_SIZE=0x10000
+)
+target_include_directories(test_generic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_generic PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
+add_test(NAME unit.test_generic COMMAND test_generic)
+set_tests_properties(unit.test_generic PROPERTIES LABELS unit TIMEOUT 60)
 
-pb_fh_test(test_fh)
-pb_fh_test(test_fh_armv7 CONFIG_ARCH_ARMV7=1)
-pb_fh_test(test_fh_armv7m CONFIG_ARCH_ARMV7M=1)
-
-# A build whose region or version the transfer list can't have doesn't
-# compile (boot.md 5.4): fh.c with the values in question, which the compiler
+# A build whose region or version the block can't have doesn't compile
+# (boot.md 5.4): generic.c with the values in question, which the compiler
 # refuses with the rule's message (without the source line, which has the
 # message whether its rule failed or not)
-function(pb_fh_refuses name message)
+function(pb_generic_refuses name message)
     add_test(NAME unit.${name}
         COMMAND ${CMAKE_C_COMPILER} -std=gnu99 -fsyntax-only -fno-diagnostics-show-caret
                 -include ${PROJECT_SOURCE_DIR}/src/plat/host/compat.h
                 -I${PROJECT_BINARY_DIR} -I${PROJECT_SOURCE_DIR}/src
-                -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/include/fdt
+                -I${PROJECT_SOURCE_DIR}/include
                 -I${PROJECT_SOURCE_DIR}/src/arch/host/include
-                -DLOGLEVEL=3 -DCONFIG_BOOT_FH=1 ${ARGN}
-                ${PROJECT_SOURCE_DIR}/src/boot/fh.c
+                -DLOGLEVEL=3 -DCONFIG_BOOT_GENERIC=1 ${ARGN}
+                ${PROJECT_SOURCE_DIR}/src/boot/generic.c
     )
     set_tests_properties(unit.${name} PROPERTIES LABELS unit TIMEOUT 60
         PASS_REGULAR_EXPRESSION "${message}")
 endfunction()
 
-set(PB_FH_VERSION -DPB_VERSION=\"${PB_VERSION}\")
-set(PB_FH_BASE -DCONFIG_BOOT_FH_REGION_BASE=0x52000000)
-set(PB_FH_SIZE -DCONFIG_BOOT_FH_REGION_SIZE=0x10000)
+set(PB_GENERIC_VERSION -DPB_VERSION=\"${PB_VERSION}\")
+set(PB_GENERIC_BASE -DCONFIG_BOOT_GENERIC_REGION_BASE=0x52000000)
+set(PB_GENERIC_SIZE -DCONFIG_BOOT_GENERIC_REGION_SIZE=0x10000)
 
-pb_fh_refuses(fh_region_is_configured "CONFIG_BOOT_FH needs the transfer list's region"
-    ${PB_FH_VERSION} ${PB_FH_BASE})
-pb_fh_refuses(fh_region_base_is_not_zero "CONFIG_BOOT_FH_REGION_BASE is 0 or not 8-byte aligned"
-    ${PB_FH_VERSION} -DCONFIG_BOOT_FH_REGION_BASE=0x0 ${PB_FH_SIZE})
-pb_fh_refuses(fh_region_base_is_8_byte_aligned
-    "CONFIG_BOOT_FH_REGION_BASE is 0 or not 8-byte aligned"
-    ${PB_FH_VERSION} -DCONFIG_BOOT_FH_REGION_BASE=0x52000004 ${PB_FH_SIZE})
-pb_fh_refuses(fh_region_size_is_a_multiple_of_8
-    "CONFIG_BOOT_FH_REGION_SIZE is not a multiple of 8"
-    ${PB_FH_VERSION} ${PB_FH_BASE} -DCONFIG_BOOT_FH_REGION_SIZE=0x10004)
-# 192 bytes hold pb's structure, 184 don't
-pb_fh_refuses(fh_region_holds_pbs_structure
-    "CONFIG_BOOT_FH_REGION_SIZE has no room for struct pb_fh_handover"
-    ${PB_FH_VERSION} ${PB_FH_BASE} -DCONFIG_BOOT_FH_REGION_SIZE=0xb8)
-pb_fh_refuses(fh_region_does_not_wrap
-    "The Firmware Handoff region wraps or is above what the arch can address"
-    ${PB_FH_VERSION} -DCONFIG_BOOT_FH_REGION_BASE=0xfffffffffffffff8 ${PB_FH_SIZE})
+pb_generic_refuses(generic_region_is_configured "CONFIG_BOOT_GENERIC needs the block's region"
+    ${PB_GENERIC_VERSION} ${PB_GENERIC_BASE})
+pb_generic_refuses(generic_region_base_is_not_zero
+    "CONFIG_BOOT_GENERIC_REGION_BASE is 0 or not 8-byte aligned"
+    ${PB_GENERIC_VERSION} -DCONFIG_BOOT_GENERIC_REGION_BASE=0x0 ${PB_GENERIC_SIZE})
+pb_generic_refuses(generic_region_base_is_8_byte_aligned
+    "CONFIG_BOOT_GENERIC_REGION_BASE is 0 or not 8-byte aligned"
+    ${PB_GENERIC_VERSION} -DCONFIG_BOOT_GENERIC_REGION_BASE=0x52000004 ${PB_GENERIC_SIZE})
+pb_generic_refuses(generic_region_size_is_a_multiple_of_8
+    "CONFIG_BOOT_GENERIC_REGION_SIZE is not a multiple of 8"
+    ${PB_GENERIC_VERSION} ${PB_GENERIC_BASE} -DCONFIG_BOOT_GENERIC_REGION_SIZE=0x10004)
+# 184 bytes hold the block with pb's structure, 176 don't
+pb_generic_refuses(generic_region_holds_pbs_structure
+    "CONFIG_BOOT_GENERIC_REGION_SIZE has no room for struct pb_handover_info"
+    ${PB_GENERIC_VERSION} ${PB_GENERIC_BASE} -DCONFIG_BOOT_GENERIC_REGION_SIZE=0xb0)
+pb_generic_refuses(generic_region_does_not_wrap
+    "The region of the generic handover wraps or is above what the arch can address"
+    ${PB_GENERIC_VERSION} -DCONFIG_BOOT_GENERIC_REGION_BASE=0xfffffffffffffff8 ${PB_GENERIC_SIZE})
 # 31 characters fit pb's structure with their NUL, 32 don't
-pb_fh_refuses(fh_version_fits_pbs_structure
-    "PB_VERSION has no room in struct pb_fh_handover"
-    -DPB_VERSION=\"3.0.0-01234567890123456789012345\" ${PB_FH_BASE} ${PB_FH_SIZE})
+pb_generic_refuses(generic_version_fits_pbs_structure
+    "PB_VERSION has no room in struct pb_handover_info"
+    -DPB_VERSION=\"3.0.0-01234567890123456789012345\" ${PB_GENERIC_BASE} ${PB_GENERIC_SIZE})
 
-# The same command with values the list can have compiles: the tests above
+# The same command with values the block can have compiles: the tests above
 # fail for their rule and for nothing else
-add_test(NAME unit.fh_compiles
+add_test(NAME unit.generic_compiles
     COMMAND ${CMAKE_C_COMPILER} -std=gnu99 -fsyntax-only -Werror
             -include ${PROJECT_SOURCE_DIR}/src/plat/host/compat.h
             -I${PROJECT_BINARY_DIR} -I${PROJECT_SOURCE_DIR}/src
-            -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/include/fdt
+            -I${PROJECT_SOURCE_DIR}/include
             -I${PROJECT_SOURCE_DIR}/src/arch/host/include
-            -DLOGLEVEL=3 -DCONFIG_BOOT_FH=1
-            -DPB_VERSION=\"3.0.0-0123456789012345678901234\" ${PB_FH_BASE}
-            -DCONFIG_BOOT_FH_REGION_SIZE=0xc0
-            ${PROJECT_SOURCE_DIR}/src/boot/fh.c
+            -DLOGLEVEL=3 -DCONFIG_BOOT_GENERIC=1
+            -DPB_VERSION=\"3.0.0-0123456789012345678901234\" ${PB_GENERIC_BASE}
+            -DCONFIG_BOOT_GENERIC_REGION_SIZE=0xb8
+            ${PROJECT_SOURCE_DIR}/src/boot/generic.c
 )
-set_tests_properties(unit.fh_compiles PROPERTIES LABELS unit TIMEOUT 60)
+set_tests_properties(unit.generic_compiles PROPERTIES LABELS unit TIMEOUT 60)
 
-# boot/pb_fh.h is shared with the next stage, which may be C++: the header
-# alone, with nothing else of pb's, as C++ and as C
+# boot/pb_handover.h is shared with the next stage, which may be C++: the
+# header alone, with nothing else of pb's, as C++ and as C
 find_program(PB_CXX_COMPILER NAMES g++ c++ REQUIRED)
-add_test(NAME unit.pb_fh_is_cxx
+add_test(NAME unit.pb_handover_is_cxx
     COMMAND ${PB_CXX_COMPILER} -std=c++11 -fsyntax-only -Wall -Wextra -Werror
-            -x c++ ${PROJECT_SOURCE_DIR}/include/boot/pb_fh.h
+            -x c++ ${PROJECT_SOURCE_DIR}/include/boot/pb_handover.h
 )
-set_tests_properties(unit.pb_fh_is_cxx PROPERTIES LABELS unit TIMEOUT 60)
-add_test(NAME unit.pb_fh_is_c
+set_tests_properties(unit.pb_handover_is_cxx PROPERTIES LABELS unit TIMEOUT 60)
+add_test(NAME unit.pb_handover_is_c
     COMMAND ${CMAKE_C_COMPILER} -std=c11 -ffreestanding -fsyntax-only -Wall -Wextra -Werror
-            -x c ${PROJECT_SOURCE_DIR}/include/boot/pb_fh.h
+            -x c ${PROJECT_SOURCE_DIR}/include/boot/pb_handover.h
 )
-set_tests_properties(unit.pb_fh_is_c PROPERTIES LABELS unit TIMEOUT 60)
+set_tests_properties(unit.pb_handover_is_c PROPERTIES LABELS unit TIMEOUT 60)
 
 # The delivery through TF-A is ARMv8-A's and isn't in pb-host. Its test gets
 # that arch's names for the registers' fields, the one register it reads from

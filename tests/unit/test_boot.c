@@ -925,8 +925,8 @@ static void test_init_rejects(void **state)
         .handover = &fake_handover,
         .delivery = &delivery_no_jump,
     };
-    /* A delivery that can't deliver the board's handover (OP-TEE and
-     * Firmware Handoff, boot.md 5.7) */
+    /* A delivery that can't deliver the board's handover (OP-TEE and the
+     * generic handover, boot.md 5.7) */
     static const struct boot_delivery_ops takes_none_ops = {
         .takes = takes_none,
         .prepare = fake_delivery_prepare,

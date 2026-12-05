@@ -184,10 +184,10 @@ int boot_image_set_regions(const struct boot_image_region *regions)
     } kept[] = {
         { "pb", pb_start, pb_end },
         { "buffers", buffers_start, buffers_end },
-#ifdef CONFIG_BOOT_FH
-        { "the Firmware Handoff region",
-          CONFIG_BOOT_FH_REGION_BASE,
-          (uint64_t)CONFIG_BOOT_FH_REGION_BASE + CONFIG_BOOT_FH_REGION_SIZE },
+#ifdef CONFIG_BOOT_GENERIC
+        { "the generic handover's region",
+          CONFIG_BOOT_GENERIC_REGION_BASE,
+          (uint64_t)CONFIG_BOOT_GENERIC_REGION_BASE + CONFIG_BOOT_GENERIC_REGION_SIZE },
 #endif
 #ifdef PLAT_BL_PARAMS_BASE
         { "bl_params", PLAT_BL_PARAMS_BASE, (uint64_t)PLAT_BL_PARAMS_BASE + PLAT_BL_PARAMS_SIZE },

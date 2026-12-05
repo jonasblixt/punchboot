@@ -109,7 +109,7 @@ struct board {
     int (*late_boot)(uuid_t boot_part_uu);
 
     /* The kernel command line is the handover's: 'bootargs' in its
-     * configuration (boot/image.h, boot/fh.h) */
+     * configuration (boot/image.h) */
 
     int (*status)(uint8_t *buf, size_t *length); /*!< NULL: "Board status OK!" */
     /* The board's commands are named commands, not a member (pb/command.h,

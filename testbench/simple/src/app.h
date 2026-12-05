@@ -13,13 +13,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The registers at the reset handler, saved by start.S. r0 to r3 are
- * Firmware Handoff's, as pb hands over (include/boot/pb_fh.h) */
+/* The registers at the reset handler, saved by start.S. r0 to r3 are pb's
+ * generic handover's (include/boot/pb_handover.h) */
 struct entry_state {
-    uint32_t r0; /* 0 */
-    uint32_t r1; /* The signature and the register convention's version */
-    uint32_t r2; /* The device tree in the list: 0, the board's pb names none */
-    uint32_t r3; /* The transfer list */
+    uint32_t r0; /* pb's block */
+    uint32_t r1; /* PB_HANDOVER_MAGIC */
+    uint32_t r2; /* 0 */
+    uint32_t r3; /* 0 */
     uint32_t msp;
     uint32_t psp;
     uint32_t control;

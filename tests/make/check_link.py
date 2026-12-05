@@ -16,8 +16,8 @@ The C sees the same values as the link, and a board's own checks of them
 cases are the platform's, so they link a copy of the board whose board.c is
 the board's without its static asserts, with the same makefile.mk; the board
 itself links with its values.
-The Firmware Handoff region is checked too: only the RT1060 EVK has one, so
-the other boards are also built with a defconfig that has it ("<board>-fh").
+The generic handover's region is checked too: only the RT1060 EVK has one, so
+the other boards are also built with a defconfig that has it ("<board>-generic").
 It needs the firmware's tools (arm-none-eabi-gcc and aarch64-linux-gnu-gcc,
 both in the dev container) and is skipped without them.
 """
@@ -52,8 +52,8 @@ IMX8M_FIRMWARE = {
     "IMX8M_UMCTL_TRAIN_2D_D": "lpddr4_pmu_train_2d_dmem.bin",
 }
 
-# A Firmware Handoff region that links, for the boards whose defconfig has none
-FH_REGION = {
+# A generic handover region that links, for the boards whose defconfig has none
+GENERIC_REGION = {
     "jiffy": "0x81020000",
     "imx8qxmek": "0x84000000",
     "imx8mpevk": "0x42000000",
@@ -64,7 +64,7 @@ UNCHECKED_BOARD_C = """#define _Static_assert(condition, message)
 #include "{path}"
 """
 
-FH_NOT_IN = "The Firmware Handoff region (CONFIG_BOOT_FH_REGION_BASE, _SIZE) is not in "
+GENERIC_NOT_IN = "The generic handover's region (CONFIG_BOOT_GENERIC_REGION_BASE, _SIZE) is not in "
 BUFFERS_OVERLAP = "pb's buffers (PB_BUFFERS_BASE, _SIZE) overlap pb"
 BUFFERS_NOT_IN = "pb's buffers (PB_BUFFERS_BASE, _SIZE) are not in "
 PB_SIZE_AFTER = "PB_SIZE ends pb's region after the memory the ROM loads pb to"
@@ -202,43 +202,43 @@ CASES = [
         {"CONFIG_LINK_FILE": "{work}/link_gap.lds"},
         "The stack doesn't start where .ro_data ends",
     ),
-    # A Firmware Handoff region that isn't in such memory: in the ROM's data,
+    # A generic handover region that isn't in such memory: in the ROM's data,
     # in the flash, in no memory, over the DRAM's end and below it, over the
     # OCRAM's end
     (
         "imxrt1060evk",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x20207000"},
-        FH_NOT_IN + "the OCRAM, the DTCM or the board's DRAM",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x20207000"},
+        GENERIC_NOT_IN + "the OCRAM, the DTCM or the board's DRAM",
     ),
     (
         "imxrt1060evk",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x60000000"},
-        FH_NOT_IN + "the OCRAM, the DTCM or the board's DRAM",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x60000000"},
+        GENERIC_NOT_IN + "the OCRAM, the DTCM or the board's DRAM",
     ),
     (
-        "jiffy-fh",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x10000000"},
-        FH_NOT_IN + "the board's DRAM or the OCRAM",
+        "jiffy-generic",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x10000000"},
+        GENERIC_NOT_IN + "the board's DRAM or the OCRAM",
     ),
     (
-        "jiffy-fh",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0xbffff800"},
-        FH_NOT_IN + "the board's DRAM or the OCRAM",
+        "jiffy-generic",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0xbffff800"},
+        GENERIC_NOT_IN + "the board's DRAM or the OCRAM",
     ),
     (
-        "imx8qxmek-fh",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x7ffff000"},
-        FH_NOT_IN + "the board's DRAM",
+        "imx8qxmek-generic",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x7ffff000"},
+        GENERIC_NOT_IN + "the board's DRAM",
     ),
     (
-        "imx8mpevk-fh",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x3ffff000"},
-        FH_NOT_IN + "the board's DRAM or the OCRAM",
+        "imx8mpevk-generic",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x3ffff000"},
+        GENERIC_NOT_IN + "the board's DRAM or the OCRAM",
     ),
     (
-        "imx8mpevk-fh",
-        {"CONFIG_BOOT_FH_REGION_BASE": "0x98f800"},
-        FH_NOT_IN + "the board's DRAM or the OCRAM",
+        "imx8mpevk-generic",
+        {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x98f800"},
+        GENERIC_NOT_IN + "the board's DRAM or the OCRAM",
     ),
 ]
 
@@ -315,10 +315,10 @@ ALLOWED = [
     ),
     # The ARMv7-M has no MMU: the stack may be anywhere
     ("imxrt1060evk", {"CONFIG_LINK_FILE": "{work}/link_gap.lds"}, {}),
-    # The Firmware Handoff region in the on-chip RAM
-    ("jiffy-fh", {"CONFIG_BOOT_FH_REGION_BASE": "0x00900000"}, {}),
-    ("imx8mpevk-fh", {"CONFIG_BOOT_FH_REGION_BASE": "0x00980000"}, {}),
-    ("imxrt1060evk", {"CONFIG_BOOT_FH_REGION_BASE": "0x20000000"}, {}),
+    # The generic handover's region in the on-chip RAM
+    ("jiffy-generic", {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x00900000"}, {}),
+    ("imx8mpevk-generic", {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x00980000"}, {}),
+    ("imxrt1060evk", {"CONFIG_BOOT_GENERIC_REGION_BASE": "0x20000000"}, {}),
 ]
 
 
@@ -371,16 +371,16 @@ class Links:
             shutil.copytree(root / f"src/board/{board}", unchecked)
             path = root / f"src/board/{board}/board.c"
             (unchecked / "board.c").write_text(UNCHECKED_BOARD_C.format(path=path))
-        # The boards' defconfigs with a Firmware Handoff region
-        for board, base in FH_REGION.items():
+        # The boards' defconfigs with a generic handover region
+        for board, base in GENERIC_REGION.items():
             lines = (root / f"configs/{board}_defconfig").read_text().splitlines()
-            lines = [line for line in lines if "CONFIG_BOOT_FH" not in line]
+            lines = [line for line in lines if "CONFIG_BOOT_GENERIC" not in line]
             lines += [
-                "CONFIG_BOOT_FH=y",
-                f"CONFIG_BOOT_FH_REGION_BASE={base}",
-                "CONFIG_BOOT_FH_REGION_SIZE=0x1000",
+                "CONFIG_BOOT_GENERIC=y",
+                f"CONFIG_BOOT_GENERIC_REGION_BASE={base}",
+                "CONFIG_BOOT_GENERIC_REGION_SIZE=0x1000",
             ]
-            (work / f"{board}_fh_defconfig").write_text("\n".join(lines) + "\n")
+            (work / f"{board}_generic_defconfig").write_text("\n".join(lines) + "\n")
 
     @staticmethod
     def build_dir(build: str, *, unchecked: bool) -> str:
@@ -390,14 +390,14 @@ class Links:
     def make(
         self, build: str, values: dict[str, str], *, unchecked: bool = False
     ) -> subprocess.CompletedProcess[str]:
-        """Link pb with the values: a board's, or "<board>-fh" with the region.
+        """Link pb with the values: a board's, or "<board>-generic" with the region.
 
         unchecked: the board's copy without its static asserts.
         """
-        board = build.removesuffix("-fh")
+        board = build.removesuffix("-generic")
         config = f"configs/{board}_defconfig"
         if build != board:
-            config = str(self.work / f"{board}_fh_defconfig")
+            config = str(self.work / f"{board}_generic_defconfig")
         if board == "imx8mpevk":
             values = {**self.firmware, **values}
         path = self.work / "boards" / board if unchecked else f"src/board/{board}"
@@ -449,7 +449,7 @@ class Links:
         result = self.make(build, {})
         if result.returncode != 0:
             return f"FAILED: {build}: {what}:\n{result.stdout}{result.stderr}"
-        if self.regions(build) != REGIONS[build.removesuffix("-fh")]:
+        if self.regions(build) != REGIONS[build.removesuffix("-generic")]:
             return f"FAILED: {build}: {what}: with the regions {self.regions(build)}"
         return f"ok: {build}: {what}"
 
@@ -489,7 +489,7 @@ class Links:
     def check_board(self, board: str) -> list[str]:
         """Run the board's cases, and those of its build with the region."""
         report = []
-        for build in (board, f"{board}-fh") if board in FH_REGION else (board,):
+        for build in (board, f"{board}-generic") if board in GENERIC_REGION else (board,):
             report.append(self.check_links(build, "its values link"))
             if board == "imxrt1060evk":
                 report.append(self.check_section(build, SCRIPT_SECTION))

@@ -11,8 +11,7 @@
  * core collected it; nothing here reads the RoT, the SLC or the policy.
  *
  * The room is after the part, where the image handover leaves the tree
- * (boot_dtb_grow()), or in memory the handover gives, where Firmware Handoff
- * copies it to: its transfer list (boot_dtb_open_into(), boot.md 5.4).
+ * (boot_dtb_grow()).
  */
 
 #include <boot/boot.h>
@@ -207,59 +206,6 @@ int boot_dtb_grow(struct bpak_header *hdr, bpak_id_t dtb_id, size_t headroom, vo
     }
 
     LOG_DBG("Device tree at 0x%" PRIxPTR ", %zu -> %zu bytes", addr, size, size + headroom);
-    return PB_OK;
-}
-
-int boot_dtb_open_into(struct bpak_header *hdr,
-                       bpak_id_t dtb_id,
-                       size_t headroom,
-                       void *dest,
-                       size_t dest_size)
-{
-    int rc;
-    uintptr_t addr;
-    size_t part_size;
-    size_t size;
-
-    rc = dtb_part(hdr, dtb_id, &addr, &part_size);
-
-    if (rc != PB_OK)
-        return rc;
-
-    /* What is written is 'dest', never the part: one that lies in it would be
-     * changed after it was hashed, and read while it is written */
-    if (addr + part_size < addr || (uintptr_t)dest + dest_size < (uintptr_t)dest ||
-        overlaps(addr, part_size, (uintptr_t)dest, dest_size)) {
-        LOG_ERR("The device tree's part is where its copy goes");
-        return -PB_ERR_MEM;
-    }
-
-    rc = dtb_size((const void *)addr, part_size, &size);
-
-    if (rc != PB_OK)
-        return rc;
-
-    size_t room = size + headroom;
-
-    if (room < size || room > INT_MAX || room > dest_size) {
-        LOG_ERR("Device tree (%zu bytes) with headroom doesn't fit %zu bytes", size, dest_size);
-        return -PB_ERR_MEM;
-    }
-
-    /* The room is all the copy's, also what the tree doesn't fill of it */
-    memset(dest, 0, room);
-    rc = fdt_open_into((const void *)addr, dest, (int)room);
-
-    if (rc < 0) {
-        LOG_ERR("Could not open the device tree (%i)", rc);
-        return -PB_ERR;
-    }
-
-    LOG_DBG("Device tree at 0x%" PRIxPTR " to 0x%" PRIxPTR ", %zu -> %zu bytes",
-            addr,
-            (uintptr_t)dest,
-            size,
-            room);
     return PB_OK;
 }
 

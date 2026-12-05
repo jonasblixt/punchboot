@@ -571,10 +571,6 @@ its own: the entry's `size` is its size. pb has at most 16 trust anchors (`board
 whose version string doesn't fit doesn't compile with this handover (a static assert). What a
 next stage needs that isn't pb's information gets a tag of its own.
 
-**Not yet in the code (F-259)**: the code is still Firmware Handoff's (`boot/fh.c`,
-`boot/pb_fh.h`, `CONFIG_BOOT_FH` and `BOOT_FH_REGION_*`): a transfer list with pb's structure
-under a placeholder tag, or the image's DT, and the specification's registers.
-
 ### 5.5 What pb writes into a DT
 
 - `dtb.c` stays: it finds and grows the DT (`boot_dtb_grow()`, the headroom checked as in 4.3)
@@ -745,6 +741,4 @@ Like the wire (D-008, `compatibility.md`):
 
 ## 9. Not yet in the code
 
-| Finding | What                                                             |
-| ------- | ---------------------------------------------------------------- |
-| F-259   | The generic handover (5.4): the code is still Firmware Handoff's |
+Nothing: the contract is in the code (2026-12-05).

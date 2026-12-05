@@ -93,7 +93,7 @@ int boot_handover_image_prepare(struct bpak_header *hdr,
         /* In place the device tree's part is in the flash: it can't be grown
          * there, and /chosen can't be written. Refused before the tree is
          * touched, until it is decided whether such a tree is copied to RAM
-         * (F-291). Firmware Handoff copies it into its list (boot.md 5.4) */
+         * (F-291) */
         if (boot_image_in_place()) {
             LOG_ERR("A device tree part in place isn't supported: it can't be patched there");
             return -PB_ERR_NOT_SUPPORTED;

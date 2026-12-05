@@ -9,7 +9,7 @@
 #   mkimage <app.bin> <load address> <out.bpak>
 #
 # One part, "app", that pb loads to <load address> and starts there
-# (src/boot/fh.c). Signed with the punchboot test key, one of pb's
+# (src/boot/generic.c). Signed with the punchboot test key, one of pb's
 # development keys (pki/dev-keys.mk); set SIGN_KEY for another one.
 
 set -euo pipefail

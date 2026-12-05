@@ -33,9 +33,10 @@
  * that size, and the room is checked at the device tree's load address as
  * the handover's own headroom is (boot.md 4.3).
  *
- * With the image handover only (BOOT_HANDOVER_IMAGE()): OP-TEE takes no
- * normal world entry with a transfer list on AArch32, so a board with
- * Firmware Handoff and this delivery is refused when the boot is set up.
+ * With the image handover only (BOOT_HANDOVER_IMAGE()): OP-TEE enters the
+ * normal world with r0 = 0, where the generic handover has its block, so a
+ * board with the generic handover and this delivery is refused when the
+ * boot is set up.
  *
  * An image without BL32's part is jumped to directly, as the image handover
  * alone: a released image with OP-TEE in the kernel's part keeps booting.

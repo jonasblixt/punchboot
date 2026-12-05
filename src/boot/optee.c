@@ -160,8 +160,8 @@ static int delivery_init(const void *config)
     return boot_delivery_optee_init(config);
 }
 
-/* OP-TEE takes no normal world entry with a transfer list on AArch32
- * (boot.md 5.7): the image handover only */
+/* OP-TEE enters the normal world with r0 = 0, where the generic handover
+ * has its block (boot.md 5.7): the image handover only */
 static bool delivery_takes(const struct boot_handover_ops *handover)
 {
     return handover == &boot_handover_image_ops;

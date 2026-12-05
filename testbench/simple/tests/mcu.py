@@ -134,7 +134,7 @@ class Run:
     checks: dict[str, str]
     state: str
     result: str
-    # pb's version, from pb's structure in the transfer list
+    # pb's version, from pb's structure in pb's block
     version: str
 
 

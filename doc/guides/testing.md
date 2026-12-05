@@ -286,9 +286,9 @@ Unit tests, by module under test:
 | `test_policy.c`                               | `policy.c`,                  | ramdisk                          |
 |                                               | `policy_fixed.c`,            |                                  |
 |                                               | `policy_chain.c`             |                                  |
-| `test_fh.c`, `test_fh_armv7`,                 | `fh.c`, `dtb.c` (not in      | arch (the cache); a receiver of  |
-| `test_fh_armv7m`                              | pb-host), once per register  | the test's own reads the list in |
-|                                               | convention                   | a region the test maps           |
+| `test_generic.c`                              | `generic.c` (not in pb-host) | arch (the cache); a receiver of  |
+|                                               |                              | the test's own reads the block   |
+|                                               |                              | in a region the test maps        |
 | `test_tfa.c`, `test_tfa_plat`                 | `atf.c` (not in pb-host),    | arch (ARMv8-A's names, the ID    |
 |                                               | twice: the `bl_params` list  | register); pins what BL31 reads, |
 |                                               | in pb's data and in the      | field by field                   |

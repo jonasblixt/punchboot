@@ -413,8 +413,7 @@ static void test_bl33_without_dt(void **state)
 }
 
 /* BL33's arguments are the handover's, all four (boot.md 5.3): the driver
- * knew Linux's only. Firmware Handoff's are x0 = the device tree, x1 = its
- * signature, x3 = the transfer list */
+ * knew Linux's only. Four values that differ, so that each is seen passed on */
 static void test_bl33_gets_the_handovers_arguments(void **state)
 {
     const bl_params_node_t *bl33;

@@ -10,8 +10,8 @@
  * Real signatures are covered by the integration tests (test_boot.py).
  *
  * 'pb' and 'buffers' are set with --defsym, like for pb-host, see
- * tests/unit/CMakeLists.txt. Built twice: as pb-host is, and with a Firmware
- * Handoff region and a platform's region for bl_params
+ * tests/unit/CMakeLists.txt. Built twice: as pb-host is, and with the
+ * generic handover's region and a platform's region for bl_params
  * (test_image_helpers_handover), which no image data region may overlap
  * either.
  */
@@ -633,13 +633,14 @@ static void test_regions_overlap_handover(void **state)
 {
     (void)state;
 
-#ifdef CONFIG_BOOT_FH
-    assert_regions_fail(CONFIG_BOOT_FH_REGION_BASE, CONFIG_BOOT_FH_REGION_SIZE);
-    assert_regions_fail(CONFIG_BOOT_FH_REGION_BASE - 0x1000, 0x1001);
-    assert_regions_fail(CONFIG_BOOT_FH_REGION_BASE + CONFIG_BOOT_FH_REGION_SIZE - 1, 0x1000);
+#ifdef CONFIG_BOOT_GENERIC
+    assert_regions_fail(CONFIG_BOOT_GENERIC_REGION_BASE, CONFIG_BOOT_GENERIC_REGION_SIZE);
+    assert_regions_fail(CONFIG_BOOT_GENERIC_REGION_BASE - 0x1000, 0x1001);
+    assert_regions_fail(CONFIG_BOOT_GENERIC_REGION_BASE + CONFIG_BOOT_GENERIC_REGION_SIZE - 1,
+                        0x1000);
     assert_regions_fail(REGION_A, REGION_B - REGION_A);
-    assert_regions_pass(CONFIG_BOOT_FH_REGION_BASE - 0x1000, 0x1000);
-    assert_regions_pass(CONFIG_BOOT_FH_REGION_BASE + CONFIG_BOOT_FH_REGION_SIZE, 0x1000);
+    assert_regions_pass(CONFIG_BOOT_GENERIC_REGION_BASE - 0x1000, 0x1000);
+    assert_regions_pass(CONFIG_BOOT_GENERIC_REGION_BASE + CONFIG_BOOT_GENERIC_REGION_SIZE, 0x1000);
 #endif
 
 #ifdef PLAT_BL_PARAMS_BASE
@@ -650,7 +651,7 @@ static void test_regions_overlap_handover(void **state)
     assert_regions_pass(PLAT_BL_PARAMS_BASE + PLAT_BL_PARAMS_SIZE, 0x1000);
 #endif
 
-#if !defined(CONFIG_BOOT_FH) && !defined(PLAT_BL_PARAMS_BASE)
+#if !defined(CONFIG_BOOT_GENERIC) && !defined(PLAT_BL_PARAMS_BASE)
     /* Neither: the gap between the suite's regions is the board's to list */
     assert_regions_pass(REGION_A, REGION_B - REGION_A);
 #endif

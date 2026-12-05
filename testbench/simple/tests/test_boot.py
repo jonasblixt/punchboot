@@ -32,17 +32,17 @@ if TYPE_CHECKING:
 SYSTEMS = {"A": SYSTEM_A, "B": SYSTEM_B}
 # The application's report and its reset into command mode
 RUN_TIMEOUT_S = 15
-# What the application checks of Firmware Handoff (src/main.c): the registers,
-# the transfer list and pb's structure in it. A run without them is one of an
-# application from before pb handed a transfer list over
+# What the application checks of the generic handover (src/main.c): the
+# registers, pb's block and pb's structure in it. A run without them is one of
+# an application from before pb handed its block over
 HANDOVER_CHECKS = {
-    "fh-r1",
-    "fh-r3",
-    "fh-used-size",
-    "fh-checksum",
-    "fh-entry",
-    "fh-entry-hdr-size",
-    "fh-data-size",
+    "ho-r0",
+    "ho-r1",
+    "ho-size",
+    "ho-crc32",
+    "ho-entry",
+    "ho-entry-hdr-size",
+    "ho-data-size",
     "system-name",
     "system-uuid",
 }

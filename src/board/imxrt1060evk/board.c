@@ -1,6 +1,6 @@
 #include <boot/ab_state.h>
 #include <boot/boot.h>
-#include <boot/fh.h>
+#include <boot/generic.h>
 #include <drivers/memc/imx_flexspi.h>
 #include <drivers/partition/gpt.h>
 #include <drivers/partition/static.h>
@@ -360,13 +360,12 @@ DEFINE_COMMAND("test", "Prints its request, answers with four bytes", cmd_test);
 
 /*
  * The image runs from RAM, from the load address of its part "app", and gets
- * pb's information in a transfer list (boot.md 5.4): pb's structure, the
- * board names no device tree part. The list's region is in OCRAM2 right
- * above the ROM's data: CONFIG_BOOT_FH_REGION_BASE and _SIZE, 4 KiB at
- * 0x20208000 in the defconfig. An image keeps it free until it has read the
- * list.
+ * pb's information in pb's block (boot.md 5.4). The block's region is in
+ * OCRAM2 right above the ROM's data: CONFIG_BOOT_GENERIC_REGION_BASE and
+ * _SIZE, 4 KiB at 0x20208000 in the defconfig. An image keeps it free until
+ * it has read the block.
  */
-static const struct boot_handover_fh_config boot_fh = {
+static const struct boot_handover_generic_config boot_generic = {
     .entry_bpak_id = 0x362fa9dd, /* bpak_id("app") */
 };
 
@@ -379,24 +378,24 @@ static const struct boot_ab_state_config boot_state_cfg = {
 
 /*
  * Where an image's parts may be loaded (board.md 2.9): the RAM an application
- * is linked for. OCRAM2 between the transfer list's region, which follows the
+ * is linked for. OCRAM2 between the block's region, which follows the
  * ROM's data, and pb, which is linked from 0x20249000 to the end of the OCRAM,
  * and the two TCMs, which pb doesn't use. The SDRAM isn't set up.
  * board_setup() checks the list against what is linked and against the
- * transfer list's region.
+ * block's region.
  *
- * The transfer list's region (the defconfig) and pb's entry (makefile.mk)
+ * The block's region (the defconfig) and pb's entry (makefile.mk)
  * are the link's too (platform.md 5.1): the OCRAM2 region starts where the
- * first ends, and ends at PB_ENTRY. A transfer list's region somewhere else
+ * first ends, and ends at PB_ENTRY. A block's region somewhere else
  * than after the ROM's data, or nothing left below pb, doesn't build.
  */
-#define BOARD_OCRAM2_IMAGE_BASE (CONFIG_BOOT_FH_REGION_BASE + CONFIG_BOOT_FH_REGION_SIZE)
+#define BOARD_OCRAM2_IMAGE_BASE (CONFIG_BOOT_GENERIC_REGION_BASE + CONFIG_BOOT_GENERIC_REGION_SIZE)
 #define BOARD_OCRAM2_IMAGE_END  PB_ENTRY
 
-_Static_assert(CONFIG_BOOT_FH_REGION_BASE == IMXRT_OCRAM2_BASE + IMXRT_OCRAM2_ROM_SIZE,
-               "CONFIG_BOOT_FH_REGION_BASE is not the end of the ROM data in OCRAM2");
+_Static_assert(CONFIG_BOOT_GENERIC_REGION_BASE == IMXRT_OCRAM2_BASE + IMXRT_OCRAM2_ROM_SIZE,
+               "CONFIG_BOOT_GENERIC_REGION_BASE is not the end of the ROM data in OCRAM2");
 _Static_assert(BOARD_OCRAM2_IMAGE_BASE < BOARD_OCRAM2_IMAGE_END,
-               "CONFIG_BOOT_FH_REGION_SIZE leaves no OCRAM2 below pb for an image");
+               "CONFIG_BOOT_GENERIC_REGION_SIZE leaves no OCRAM2 below pb for an image");
 
 static const struct boot_image_region image_regions[] = {
     BOOT_IMAGE_REGION(BOARD_OCRAM2_IMAGE_BASE, BOARD_OCRAM2_IMAGE_END - BOARD_OCRAM2_IMAGE_BASE),
@@ -422,7 +421,7 @@ const struct board board = {
     .readable_parts = readable_parts,
     .readable_parts_length = ARRAY_SIZE(readable_parts),
     .boot_policy = BOOT_POLICY_AB(&boot_state_cfg),
-    .boot_handover = BOOT_HANDOVER_FH(&boot_fh),
+    .boot_handover = BOOT_HANDOVER_GENERIC(&boot_generic),
     .image_regions = image_regions,
     .early_boot = board_early_boot,
     .late_boot = board_late_boot,

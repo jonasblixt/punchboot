@@ -3,8 +3,8 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Checks what pb handed over (the registers and the transfer list of
- * Firmware Handoff, the CPU's state) and reports it on the console, one line
+ * Checks what pb handed over (the registers and pb's block, boot.md 5.4,
+ * the CPU's state) and reports it on the console, one line
  * per check, then does what the image was built for (APP_MODE_*):
  *
  *   good      mark the system verified, then reset into pb's command mode
@@ -16,7 +16,7 @@
  * Every line starts with "MCUTEST ", tests/ parses them.
  */
 
-#include <boot/pb_fh.h>
+#include <boot/pb_handover.h>
 
 #include "app.h"
 
@@ -142,126 +142,120 @@ static bool uuid_equal(const uint8_t *a, const uint8_t *uu)
     return true;
 }
 
-/* The list pb writes for this board: the list's header, the entry's, pb's
+/* The block pb writes for this board: its header, the entry's, pb's
  * structure and the padding to the next multiple of 8 */
-#define LIST_USED_SIZE                                                \
-    (sizeof(struct pb_fh_tl_header) + sizeof(struct pb_fh_tl_entry) + \
-     ((sizeof(struct pb_fh_handover) + 7) & ~(size_t)7))
+#define BLOCK_SIZE                                                          \
+    (sizeof(struct pb_handover_header) + sizeof(struct pb_handover_entry) + \
+     ((sizeof(struct pb_handover_info) + 7) & ~(size_t)7))
 
-/* The entry after 'last' in the list's used part, the first one with NULL,
- * or NULL at its end: an entry starts at the next multiple of 8 after the
- * one before it */
-static const struct pb_fh_tl_entry *next_entry(const struct pb_fh_tl_header *tl,
-                                               const struct pb_fh_tl_entry *last)
+/* zlib's CRC-32, bit by bit: the block's, with its own field as 0 */
+static uint32_t block_crc32(const uint8_t *block, uint32_t size)
 {
-    uint32_t end = (uint32_t)tl + tl->used_size;
+    uint32_t crc = 0xffffffff;
+
+    for (uint32_t i = 0; i < size; i++) {
+        uint8_t byte = block[i];
+
+        if (i >= offsetof(struct pb_handover_header, crc32) &&
+            i < offsetof(struct pb_handover_header, crc32) + 4)
+            byte = 0;
+
+        crc ^= byte;
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ (0xedb88320 & (0u - (crc & 1)));
+    }
+    return ~crc;
+}
+
+/* The entry after 'last' in the block, the first one with NULL, or NULL at
+ * its end: an entry starts at the next multiple of 8 after the one before
+ * it */
+static const struct pb_handover_entry *next_entry(const struct pb_handover_header *ho,
+                                                  const struct pb_handover_entry *last)
+{
+    uint32_t end = (uint32_t)ho + ho->size;
     uint32_t at;
 
     if (last)
-        at = ((uint32_t)last + PB_FH_TL_ENTRY_HDR_SIZE(last) + last->data_size + 7) & ~7u;
+        at = ((uint32_t)last + last->hdr_size + last->size + 7) & ~7u;
     else
-        at = (uint32_t)tl + tl->hdr_size;
+        at = (uint32_t)ho + ho->hdr_size;
 
-    const struct pb_fh_tl_entry *te = (const struct pb_fh_tl_entry *)at;
+    const struct pb_handover_entry *e = (const struct pb_handover_entry *)at;
 
-    if (at + sizeof(*te) > end || PB_FH_TL_ENTRY_HDR_SIZE(te) < sizeof(*te) ||
-        PB_FH_TL_ENTRY_HDR_SIZE(te) > end - at ||
-        te->data_size > end - at - PB_FH_TL_ENTRY_HDR_SIZE(te))
+    if (at + sizeof(*e) > end || e->hdr_size < sizeof(*e) || e->hdr_size > end - at ||
+        e->size > end - at - e->hdr_size)
         return NULL;
-    return te;
+    return e;
 }
 
 /*
- * The transfer list pb handed over (Firmware Handoff, include/boot/pb_fh.h):
- * its header and its checksum as a receiver checks them, and its one entry,
- * pb's structure. NULL when there is none to read. The list is only read
- * where the registers say it is the board's region, which is RAM: an image
- * that pb started with other registers reports that and doesn't fault.
+ * The block pb handed over (boot.md 5.4, include/boot/pb_handover.h): its
+ * header and its CRC-32 as a receiver checks them, and its one entry, pb's
+ * structure. NULL when there is none to read. The block is only read where
+ * the registers say it is the board's region, which is RAM: an image that
+ * pb started with other registers reports that and doesn't fault.
  */
-static const struct pb_fh_handover *list_checks(void)
+static const struct pb_handover_info *block_checks(void)
 {
-    const struct pb_fh_tl_header *tl = (const struct pb_fh_tl_header *)entry.r3;
-    const struct pb_fh_tl_entry *found = NULL;
+    const struct pb_handover_header *ho = (const struct pb_handover_header *)entry.r0;
+    const struct pb_handover_entry *found = NULL;
     uint32_t entries = 0;
-    uint32_t fdts = 0;
-    uint8_t sum = 0;
     bool sizes;
 
-    /* AArch32's registers, which pb also uses on ARMv7-M */
-    check("fh-r0", entry.r0 == 0, "r0", entry.r0);
-    check("fh-r1", entry.r1 == PB_FH_REG_R1, "r1", entry.r1);
-    /* The board's pb names no device tree part */
-    check("fh-r2", entry.r2 == 0, "r2", entry.r2);
-    /* The region this image's memory map keeps free for it (board.mk) */
-    check("fh-r3", entry.r3 == APP_FH_REGION_BASE, "r3", entry.r3);
+    /* pb's registers, the same on every arch */
+    check("ho-r0", entry.r0 == APP_HO_REGION_BASE, "r0", entry.r0);
+    check("ho-r1", entry.r1 == PB_HANDOVER_MAGIC, "r1", entry.r1);
+    check("ho-r2", entry.r2 == 0, "r2", entry.r2);
+    check("ho-r3", entry.r3 == 0, "r3", entry.r3);
 
-    if (entry.r1 != PB_FH_REG_R1 || entry.r3 != APP_FH_REGION_BASE) {
-        check("fh-signature", false, "not read", 0);
+    if (entry.r1 != PB_HANDOVER_MAGIC || entry.r0 != APP_HO_REGION_BASE) {
+        check("ho-magic", false, "not read", 0);
         return NULL;
     }
 
-    check("fh-signature", tl->signature == PB_FH_TL_SIGNATURE, "signature", tl->signature);
-    check("fh-version", tl->version == PB_FH_TL_VERSION, "version", tl->version);
-    check("fh-hdr-size", tl->hdr_size == sizeof(*tl), "hdr_size", tl->hdr_size);
-    check("fh-alignment", tl->alignment == PB_FH_TL_ALIGNMENT, "alignment", tl->alignment);
-    check("fh-total-size", tl->total_size == APP_FH_REGION_SIZE, "total_size", tl->total_size);
-    sizes = tl->used_size >= sizeof(*tl) && tl->used_size <= tl->total_size &&
-            (tl->used_size % 8) == 0 && tl->total_size <= APP_FH_REGION_SIZE;
+    check("ho-magic", ho->magic == PB_HANDOVER_MAGIC, "magic", ho->magic);
+    check("ho-version", ho->version == PB_HANDOVER_VERSION, "version", ho->version);
+    check("ho-hdr-size", ho->hdr_size == sizeof(*ho), "hdr_size", ho->hdr_size);
+    sizes = ho->size >= sizeof(*ho) && ho->size <= APP_HO_REGION_SIZE && (ho->size % 8) == 0;
     /* The image is built from the tree whose pb it tests, so it knows the
-     * list to the byte: the two headers, pb's structure and its padding to
-     * the next multiple of 8. An image in the field reads what the sizes say */
-    check("fh-used-size", sizes && tl->used_size == LIST_USED_SIZE, "used_size", tl->used_size);
-    check("fh-flags", tl->flags == PB_FH_TL_FLAG_HAS_CHECKSUM, "flags", tl->flags);
+     * block to the byte. An image in the field reads what the sizes say */
+    check("ho-size", sizes && ho->size == BLOCK_SIZE, "size", ho->size);
 
-    if (tl->signature != PB_FH_TL_SIGNATURE || tl->hdr_size != sizeof(*tl) || !sizes) {
-        check("fh-checksum", false, "not read", 0);
+    if (ho->magic != PB_HANDOVER_MAGIC || ho->hdr_size != sizeof(*ho) || !sizes) {
+        check("ho-crc32", false, "not read", 0);
         return NULL;
     }
 
-    /* The used bytes sum to 0 modulo 256 */
-    for (uint32_t i = 0; i < tl->used_size; i++)
-        sum += ((const uint8_t *)tl)[i];
-    check("fh-checksum", sum == 0, "sum", sum);
+    check("ho-crc32", block_crc32((const uint8_t *)ho, ho->size) == ho->crc32, "crc32", ho->crc32);
 
-    for (const struct pb_fh_tl_entry *te = next_entry(tl, NULL); te; te = next_entry(tl, te)) {
+    for (const struct pb_handover_entry *e = next_entry(ho, NULL); e; e = next_entry(ho, e)) {
         entries++;
-        if (PB_FH_TL_ENTRY_TAG(te) == PB_FH_TAG_FDT)
-            fdts++;
-        if (PB_FH_TL_ENTRY_TAG(te) == PB_FH_TAG_HANDOVER && !found)
-            found = te;
+        if (e->tag == PB_HANDOVER_TAG_INFO && !found)
+            found = e;
     }
 
-    /* pb's structure or a device tree, never both: here pb's structure */
-    check("fh-entries", entries == 1, "entries", entries);
-    check("fh-no-fdt", fdts == 0, "FDT entries", fdts);
-    check("fh-entry", found != NULL, "tag", PB_FH_TAG_HANDOVER);
+    check("ho-entries", entries == 1, "entries", entries);
+    check("ho-entry", found != NULL, "tag", PB_HANDOVER_TAG_INFO);
 
     if (!found)
         return NULL;
 
     /* The data follows the entry's header, whose size the entry says: 8 in
-     * this version of the list. With another size the structure isn't where
-     * this image would read it */
-    check("fh-entry-hdr-size",
-          PB_FH_TL_ENTRY_HDR_SIZE(found) == sizeof(*found),
-          "hdr_size",
-          PB_FH_TL_ENTRY_HDR_SIZE(found));
+     * this version of the block */
+    check("ho-entry-hdr-size", found->hdr_size == sizeof(*found), "hdr_size", found->hdr_size);
 
     /* pb's structure of this tree, no smaller and no larger */
-    check("fh-data-size",
-          found->data_size == sizeof(struct pb_fh_handover),
-          "data_size",
-          found->data_size);
+    check("ho-data-size", found->size == sizeof(struct pb_handover_info), "size", found->size);
 
-    if (PB_FH_TL_ENTRY_HDR_SIZE(found) != sizeof(*found) ||
-        found->data_size < sizeof(struct pb_fh_handover))
+    if (found->hdr_size != sizeof(*found) || found->size < sizeof(struct pb_handover_info))
         return NULL;
 
-    return (const struct pb_fh_handover *)((const uint8_t *)found + PB_FH_TL_ENTRY_HDR_SIZE(found));
+    return (const struct pb_handover_info *)((const uint8_t *)found + found->hdr_size);
 }
 
 /* pb's information in pb's structure (boot.md 5.6) */
-static void handover_checks(const struct pb_fh_handover *h, char *system)
+static void handover_checks(const struct pb_handover_info *h, char *system)
 {
     uint32_t length = 0;
 
@@ -283,8 +277,9 @@ static void handover_checks(const struct pb_fh_handover *h, char *system)
         check("system-uuid", false, "no system", 0);
     }
 
-    check("boot-mode", h->boot_mode <= PB_FH_BOOT_MODE_SPECULATIVE, "boot_mode", h->boot_mode);
-    check("keys", h->no_of_available_keys <= PB_FH_MAX_KEYS, "keys", h->no_of_available_keys);
+    check(
+        "boot-mode", h->boot_mode <= PB_HANDOVER_BOOT_MODE_SPECULATIVE, "boot_mode", h->boot_mode);
+    check("keys", h->no_of_available_keys <= PB_HANDOVER_MAX_KEYS, "keys", h->no_of_available_keys);
 
     while (length < sizeof(h->version) && h->version[length])
         length++;
@@ -306,7 +301,10 @@ static void entry_checks(char *system)
     uint32_t wdog_ms = 0;
 
     *system = '?';
-    handover_checks(list_checks(), system);
+    handover_checks(block_checks(), system);
+    /* Read: a next stage started without pb finds no block (boot.md 5.4) */
+    if (entry.r0 == APP_HO_REGION_BASE)
+        ((struct pb_handover_header *)entry.r0)->magic = 0;
     check("vtor", mmio_read_32(SCB_VTOR) == (uint32_t)vectors, "VTOR", mmio_read_32(SCB_VTOR));
     check("msp", entry.msp == (uint32_t)&_stack_top, "MSP", entry.msp);
     check("control", entry.control == 0, "CONTROL", entry.control);
