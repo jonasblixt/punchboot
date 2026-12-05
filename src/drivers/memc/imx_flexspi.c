@@ -82,16 +82,10 @@ static int imx_flexspi_checkandclearerror(uint32_t status)
 
     if (status) {
         /* Select the correct error code.. */
-        if (status & FLEXSPI_INT_SEQTIMEOUTEN) {
+        if (status & FLEXSPI_INT_SEQTIMEOUTEN)
             rc = -PB_ERR_TIMEOUT;
-        } else if (status & FLEXSPI_INT_IPCMDERREN) {
+        else
             rc = -PB_ERR_IO;
-        } else if (status & FLEXSPI_INT_IPCMDGEEN) {
-            rc = -PB_ERR_IO;
-        } else {
-            LOG_ERR("Unhandled IRQ (%x)", status);
-            rc = -PB_ERR_IO;
-        }
 
         /* Clear the flags. */
         mmio_write_32(cfg->base + FLEXSPI_INTR, status);
@@ -394,11 +388,6 @@ imx_flexspi_pp(struct flexspi_nor_config *cfg_nor, uint32_t address, uint8_t *da
     rc = imx_flexspi_xfer(cfg_nor->port, cfg_nor->lut_id_wr_disable, 0, FLEXSPI_COMMAND, NULL, 0);
     if (rc != PB_OK)
         return rc;
-
-    if (rc != 0) {
-        LOG_ERR("Page program failed at address 0x%x, status: %i\n", address, rc);
-        return rc;
-    }
 
     return imx_flexspi_busy_wait(
         cfg_nor, cfg_nor->time_page_program_ms, cfg_nor->time_page_program_ms);

@@ -500,15 +500,13 @@ int cm_cmd_stream_init(void)
     stream_written = false;
     stream_failed = false;
 
-    if (block_dev < 0)
+    if (block_dev < 0) {
         pb_wire_init_result(&cm_result, cm_error_to_wire(block_dev));
-    else
-        pb_wire_init_result(&cm_result, 0);
-
-    if (block_dev < 0)
         return block_dev;
-    else
-        return PB_OK;
+    }
+
+    pb_wire_init_result(&cm_result, 0);
+    return PB_OK;
 }
 
 static int stream_prep_buffer(void)

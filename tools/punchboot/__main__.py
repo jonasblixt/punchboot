@@ -542,7 +542,7 @@ def board_command(
         raise click.BadParameter(msg)
 
     if args:
-        board_args = args.encode() if args is not None else b""
+        board_args = args.encode()
     elif args_from_file:
         board_args = args_from_file.read_bytes()
 

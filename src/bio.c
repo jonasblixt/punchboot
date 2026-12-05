@@ -181,9 +181,7 @@ bio_dev_t bio_allocate_parent(bio_dev_t parent,
 
 bool bio_valid(bio_dev_t dev)
 {
-    if (check_dev(dev) != 0)
-        return false;
-    return bio_pool[dev].valid;
+    return check_dev(dev) == PB_OK;
 }
 
 int bio_set_ios(bio_dev_t dev, bio_read_t read, bio_write_t write)

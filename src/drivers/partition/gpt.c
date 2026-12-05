@@ -83,7 +83,6 @@ static struct gpt_backup_tbl backup __aligned(64) __dram_bss;
 #define GPT_BLOCK_MAX 4096
 static uint8_t gpt_block[GPT_BLOCK_MAX] __aligned(PB_DMA_ALIGN);
 #define gpt_pmbr gpt_block
-static bio_dev_t gpt_dev;
 /* The backup's blocks, as read or written: its array's first, which its
  * header gives, and its header's */
 static lba_t backup_first_lba;
@@ -144,14 +143,11 @@ static int gpt_has_valid_header(struct gpt_header *hdr)
 
 static int gpt_has_valid_part_array(struct gpt_header *hdr, struct gpt_part_hdr *part)
 {
-    uint32_t crc_tmp = hdr->part_array_crc;
-
-    if (efi_crc32((uint8_t *)part, sizeof(struct gpt_part_hdr) * hdr->no_of_parts) != crc_tmp) {
+    if (efi_crc32((uint8_t *)part, sizeof(struct gpt_part_hdr) * hdr->no_of_parts) !=
+        hdr->part_array_crc) {
         LOG_ERR("Partition array CRC error");
         return PB_ERR;
     }
-
-    hdr->part_array_crc = crc_tmp;
 
     return PB_OK;
 }
@@ -674,7 +670,6 @@ int gpt_ptbl_init(bio_dev_t dev, const struct gpt_table_list *default_tables, si
         return -PB_ERR_NOT_SUPPORTED;
     }
 
-    gpt_dev = dev;
     tables = default_tables;
     tables_length = length;
     first_part = -1;

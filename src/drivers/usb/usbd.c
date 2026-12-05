@@ -452,10 +452,7 @@ int usbd_disconnect(void)
     /* A transfer that ran is given up: its buffer is the caller's (2.5) */
     cur_xfer_running = false;
 
-    if (hal_ops->stop)
-        return hal_ops->stop();
-    else
-        return PB_OK;
+    return hal_ops->stop();
 }
 
 int usbd_xfer_start(usb_ep_t ep, void *buf, size_t length)
