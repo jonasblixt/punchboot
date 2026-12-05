@@ -390,6 +390,16 @@ keys, and CAAM's MID for OP-TEE.
 |                          |                                    | needs it, unchecked         |           |           |
 | Cortex-A7 SMP bit        | F-135 (arch)                       | -                           | -         | -         |
 
+- **The RT's JTAG pads over a system reset** (ERR050538, F-473). With the SJC_DISABLE fuse blown,
+  a system reset can fail HAB: JTAG_TCK toggles while the fuses reload, and the SoC takes JTAG for
+  active (RT1060 chip errata, Rev. 1.3). A pull-down on JTAG_TCK, a pull-up on JTAG_TMS or a
+  pull-down on JTAG_TRSTB prevents it. The IOMUXC keeps a pad over a system reset, so what counts
+  is the pad as the code that reset left it. JTAG_TCK's pad (GPIO_AD_B0_07) resets to a 100 kOhm
+  pull-down (0x30A0, as on the EVK), and `plat_early_init()` sets it again, for the resets while
+  pb runs (its own, the watchdog's). An image that changes the pad, on a device with SJC
+  disabled, keeps one of the three until it resets; JTAG_TMS (GPIO_AD_B0_06) resets to a 47 kOhm
+  pull-up (0x70A0), JTAG_TRSTB (GPIO_AD_B0_11) too.
+
 ### 4.5 A secure OS and Linux's idle states (6UL)
 
 pb's part ends at the jump; this is what a product that runs OP-TEE on the 6UL needs of the
