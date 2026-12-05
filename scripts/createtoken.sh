@@ -22,11 +22,6 @@ PARAM=$4
 
 OUTPUT_FN=$UUID_STR.token
 
-if [ ! $? -eq 0 ]; then
-    echo "Could not create temporary file"
-    exit -1
-fi
-
 if [ $METHOD == "pkcs11" ]; then
     echo -n $UUID_STR | openssl dgst -engine pkcs11 -keyform engine -sign $PARAM -$HASH -out $OUTPUT_FN
 elif [ $METHOD == "file" ]; then

@@ -363,7 +363,6 @@ $(BUILD_DIR)/%.o: %.c
 
 clean:
 	@-rm -rf $(BUILD_DIR)/
-	@-rm -rf *.gcov
 
 install: all
 	@test -d $(INSTALL_DIR) || echo "You must set INSTALL_DIR"
