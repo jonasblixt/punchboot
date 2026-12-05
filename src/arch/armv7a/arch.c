@@ -1,5 +1,4 @@
 #include <arch/arch_helpers.h>
-#include <arch/armv7a/timer.h>
 #include <pb/arch.h>
 #include <pb/console.h>
 #include <pb/dma.h>
