@@ -6,10 +6,10 @@ built for each board in the dev container, and a pytest runner on the host
 that drives pb over USB and reads the console. No RTOS and no vendor SDK:
 what is tested is what pb hands over, not someone's startup code.
 
-| Board           | Status                                                             |
-| --------------- | ------------------------------------------------------------------ |
-| i.MX RT1060 EVK | all 7 tests passed 2026-11-15, pb at `b3901579`, the transfer list |
-|                 | and the F-210 state (VTOR, CACR.FORCEWT) checked                   |
+| Board           | Status                                                              |
+| --------------- | ------------------------------------------------------------------- |
+| i.MX RT1060 EVK | all 7 tests passed 2026-12-05, three runs, pb at `de0de1e6`'s tree, |
+|                 | pb's block and the F-210 state (VTOR, CACR.FORCEWT) checked         |
 
 ## What it tests
 
