@@ -58,10 +58,13 @@ static __section(".vector_handlers") void armv7m_entry(void)
     ARM_DSB();
     ARM_ISB();
 
-    /* Enable the caches, the D-cache write-through and empty first (F-207,
-     * mmu.S) */
+    /* Enable the caches, the D-cache empty first (F-207, mmu.S). Write-back
+     * where the default map says so, the SRAM: on the Cortex-M7 a
+     * write-through store can be lost to a later load (Arm erratum 1259864,
+     * the RT1060's ERR011572, F-472). CACR.FORCEWT is cleared, whatever ran
+     * before pb; its reset value */
     armv7m_dcache_invalidate_all();
-    mmio_clrsetbits_32(ARMV7M_CACR, 0, ARMV7M_CACR_FORCEWT);
+    mmio_clrsetbits_32(ARMV7M_CACR, ARMV7M_CACR_FORCEWT, 0);
     mmio_clrsetbits_32(ARMV7M_SCB_CCR, 0, ARMV7M_CCR_DC | ARMV7M_CCR_IC);
     ARM_DSB();
     ARM_ISB();
