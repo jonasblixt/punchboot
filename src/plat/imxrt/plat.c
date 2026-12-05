@@ -153,9 +153,7 @@ static int dcdc_overdrive(void)
 
 /*
  * The CCM's handshakes and the PLL's lock: counted, not timed (F-462), and
- * nothing logged; plat_init()'s error is main()'s to log. The two that
- * switch the core's own clock (the AHB root's mux and AHB_PODF) aren't
- * bounded: any loop but the bare one faulted there now and then
+ * nothing logged; plat_init()'s error is main()'s to log
  */
 static inline __attribute__((always_inline)) int cdhipr_wait(uint32_t busy)
 {
@@ -177,19 +175,28 @@ int plat_init(void)
     plat.speed_grade = fuse_read_helper(
         IMXRT_FUSE_SPEED_GRADE_WORD, IMXRT_FUSE_SPEED_GRADE_SHIFT, IMXRT_FUSE_SPEED_GRADE_MASK, 1);
 
-    /* Configure ARM Core clock */
-    // Use PLL2 for AHB Root while we reconfigure the ARM PLL.
-    mmio_clrsetbits_32(IMXRT_CCM_CBCMR, CBCMR_PRE_PERIPH_CLK_SEL_MASK, 0);
+    /*
+     * The core's clock, AHB_CLK_ROOT, changes source only through the
+     * glitchless mux, CBCDR[PERIPH_CLK_SEL], which has a handshake (RM
+     * 14.6.1.7, Table 14-6). pre_periph_clk_sel and periph_clk2_sel are
+     * plain muxes: switching one while it clocks the core glitches the
+     * core's clock, and what runs then is unpredictable (F-462). So the
+     * core runs from periph_clk2, the 24 MHz oscillator, while PLL1, the
+     * dividers and pre_periph_clk_sel change, and from PLL1 after.
+     * periph_clk2's mux and divider are set only while they clock nothing:
+     * a core that already runs from periph_clk2 stays on what it has.
+     */
+    if (!(mmio_read_32(IMXRT_CCM_CBCDR) & CBCDR_PERIPH_CLK_SEL)) {
+        mmio_clrsetbits_32(IMXRT_CCM_CBCMR, CBCMR_PERIPH_CLK2_SEL_MASK, CBCMR_PERIPH_CLK2_SEL(1));
+        mmio_clrsetbits_32(IMXRT_CCM_CBCDR, CBCDR_PERIPH_CLK2_PODF_MASK, CBCDR_PERIPH_CLK2_PODF(0));
+        mmio_clrsetbits_32(IMXRT_CCM_CBCDR, 0, CBCDR_PERIPH_CLK_SEL);
+    }
 
-    // We probably don't need to wait for both clock switches, but the
-    // manual is unclear.
-    /* Not bounded: the core's own clock switches here (the AHB root). With
-     * a counted loop, as with a timed one, pb came up in 7 of 10 loads, and
-     * with this loop 20 of 20 (F-462) */
-    while (mmio_read_32(IMXRT_CCM_CDHIPR) & CDHIPR_PERIPH_CLK_SEL_BUSY)
-        ;
-    while (mmio_read_32(IMXRT_CCM_CDHIPR) & CDHIPR_PERIPH2_CLK_SEL_BUSY)
-        ;
+    rc = cdhipr_wait(CDHIPR_PERIPH_CLK_SEL_BUSY);
+
+    if (rc != PB_OK)
+        return rc;
+
     // Update PLL1 Divider, 1200 MHz or 1056 MHz depending on speed grade
     // Speed grate 1 core frequency: 528 MHz
     // Speed grade 2 core frequency: 600 MHz
@@ -221,7 +228,8 @@ int plat_init(void)
      * software reset after a boot keeps the booted code's (IPG at 200 MHz,
      * F-148). ARM /2 and AHB /1, PLL1's 1200 or 1056 MHz to 600 or 528, IPG
      * /4 to 150 or 132 and PERCLK from IPG /2 to 75 or 66: inside RM Table
-     * 14-5's maximums. Set while AHB runs from PLL2 */
+     * 14-5's maximums. Set while the core runs from the oscillator, IPG and
+     * PERCLK too, which have no handshake (RM 14.6.1.5.5) */
     mmio_clrsetbits_32(IMXRT_CCM_CACRR, CACRR_ARM_PODF_MASK, CACRR_ARM_PODF(1));
 
     rc = cdhipr_wait(CDHIPR_ARM_PODF_BUSY);
@@ -233,23 +241,23 @@ int plat_init(void)
                        CBCDR_AHB_PODF_MASK | CBCDR_IPG_PODF_MASK,
                        CBCDR_AHB_PODF(0) | CBCDR_IPG_PODF(3));
 
-    /* Not bounded either: the core's own divider (F-462) */
-    while (mmio_read_32(IMXRT_CCM_CDHIPR) & CDHIPR_AHB_PODF_BUSY)
-        ;
+    rc = cdhipr_wait(CDHIPR_AHB_PODF_BUSY);
+
+    if (rc != PB_OK)
+        return rc;
 
     mmio_clrsetbits_32(
         IMXRT_CCM_CSCMR1, CSCMR1_PERCLK_CLK_SEL | CSCMR1_PERCLK_PODF_MASK, CSCMR1_PERCLK_PODF(1));
 
-    // Switch back to PLL1 for AHB Root
+    /* pre_periph_clk_sel to divided PLL1 while it clocks nothing, then the
+     * core to it through the glitchless mux */
     mmio_clrsetbits_32(IMXRT_CCM_CBCMR, CBCMR_PRE_PERIPH_CLK_SEL_MASK, CBCMR_PRE_PERIPH_CLK_SEL(3));
+    mmio_clrsetbits_32(IMXRT_CCM_CBCDR, CBCDR_PERIPH_CLK_SEL, 0);
 
-    /* Not bounded: the core's own clock switches here (the AHB root). With
-     * a counted loop, as with a timed one, pb came up in 7 of 10 loads, and
-     * with this loop 20 of 20 (F-462) */
-    while (mmio_read_32(IMXRT_CCM_CDHIPR) & CDHIPR_PERIPH_CLK_SEL_BUSY)
-        ;
-    while (mmio_read_32(IMXRT_CCM_CDHIPR) & CDHIPR_PERIPH2_CLK_SEL_BUSY)
-        ;
+    rc = cdhipr_wait(CDHIPR_PERIPH_CLK_SEL_BUSY);
+
+    if (rc != PB_OK)
+        return rc;
 
     /* Compute some of the core clocks */
     uint32_t cbcdr = mmio_read_32(IMXRT_CCM_CBCDR);
