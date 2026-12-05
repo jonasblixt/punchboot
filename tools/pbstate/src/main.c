@@ -246,10 +246,6 @@ int main(int argc, char *const argv[])
             system_verified = optarg;
             flag_verify = true;
             break;
-        case ':':
-            fprintf(stderr, "Missing arg for %c\n", optopt);
-            return EINVAL;
-            break;
         default:
             print_help();
             exit(EXIT_FAILURE);
