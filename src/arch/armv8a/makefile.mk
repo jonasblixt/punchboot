@@ -28,7 +28,6 @@ ldflags-y += -z max-page-size=4096
 
 asm-y += src/arch/armv8a/entry.S
 asm-y += src/arch/armv8a/boot.S
-asm-y += src/arch/armv8a/timer.S
 asm-y += src/arch/armv8a/cache-ops.S
 asm-y += src/arch/armv8a/misc_helpers.S
 
