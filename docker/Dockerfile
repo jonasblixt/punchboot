@@ -17,7 +17,6 @@ ARG IMX_MKIMAGE_VERSION=lf-6.6.23-2.0.0
 ARG IMX_MKIMAGE_SHA256=0a5654229c063e4e87b5d69f47a4a913ecee51f8a817ae2346a2a407e765ed3b
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        bc \
         build-essential \
         ca-certificates \
         cmake \
@@ -30,14 +29,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         imx-code-signing-tool \
         libc6-dev-arm64-cross \
         libcmocka-dev \
-        liblzma-dev \
-        libmbedtls-dev \
         pkg-config \
         python3 \
-        python3-dev \
         python3-venv \
         u-boot-tools \
-        uuid-dev \
         xxd \
         zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
