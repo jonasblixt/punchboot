@@ -9,9 +9,9 @@
  *
  * Hand over the memory system (include/pb/arch.h): interrupts masked, the
  * MPU off, the D-cache cleaned and off, and empty. pb runs with the D-cache
- * on (write-through, src/arch/armv7m/entry.c); CACR.FORCEWT is cleared
- * again, as at reset, so the next stage's D-cache is what its MPU
- * attributes say when it turns it on.
+ * on, write-back (src/arch/armv7m/entry.c, F-472), and CACR.FORCEWT clear,
+ * as at reset; it is cleared here too, so the next stage's D-cache is what
+ * its MPU attributes say when it turns it on.
  *
  * As on ARMv8-A (src/arch/armv8a/cache-ops.S): the clean runs with the
  * D-cache on, and nothing writes normal memory until the invalidate after
@@ -149,8 +149,8 @@ arch_disable_mmu:
 
     /* ===== End of the window ===== */
 
-    /* Write-back again where the MPU says so: pb set FORCEWT, the next
-     * stage doesn't expect it. Changed with the D-cache off and empty */
+    /* Write-back where the MPU says so: FORCEWT clear, as entry.c left it
+     * and the next stage expects. Changed with the D-cache off and empty */
     ldr     r0, =SCB_CACR
     ldr     r1, [r0]
     bic     r1, r1, #CACR_FORCEWT
