@@ -164,8 +164,8 @@ The host tools (`pip install punchboot`):
   in command mode: the other slot boots, for that boot, and nothing is written. The state
   still names the slot that failed as enabled, and `pb,boot-mode` is `fallback`.
 - The watchdog is kicked after each chunk that is loaded, and before the jump.
-- An image on ARMv7-M starts with the D-cache off and PRIMASK set (D-028), and gets Arm's
-  Firmware Handoff registers and a transfer list where it got nothing (D-039).
+- An image on ARMv7-M starts with the D-cache off and PRIMASK set (D-028), and gets pb's
+  block, with pb's information, in its first register where it got nothing (D-039, D-106).
 - `linux,initrd-start` and `-end` are the bytes every release wrote. Only a ramdisk that
   reaches 4 GiB gets 64 bits for both, which never worked before.
 

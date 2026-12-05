@@ -19,7 +19,7 @@ neither has the code, another board's or the header's, and the section says whic
 | 2       | The partition table, the policy and the handover are  | D-046, `board.md` 1   |
 |         | objects                                               |                       |
 | 3       | TF-A is a delivery                                    | `boot.md` 5.3         |
-| 4       | The generic handover is Firmware Handoff              | D-039, `boot.md` 5.4  |
+| 4       | The generic handover is pb's block                    | D-106, `boot.md` 5.4  |
 | 5       | `late_boot()` gets no header                          | D-047, `board.md` 5.3 |
 | 6       | In place replaces the in memory and the custom source | D-048, D-035          |
 | 7       | Image data regions                                    | D-055, `board.md` 2.9 |
@@ -267,7 +267,7 @@ static const struct boot_delivery_tfa_config boot_tfa = {
 
 Rests on: `boot.md` 5.1 and 5.3, `board.md` 2.7 and 8.
 
-## 4. The generic handover is Firmware Handoff
+## 4. The generic handover is pb's block
 
 **Was.** `boot_driver_armv7m_baremetal_*()` (`<boot/armv7m_baremetal.h>`,
 `CONFIG_BOOT_ARMV7M_BAREMETAL`), for ARMv7-M only. It passed the image nothing. Its
@@ -282,36 +282,34 @@ struct boot_driver_armv7m_baremetal_config {
 };
 ```
 
-**Is.** `BOOT_HANDOVER_FH(&config)` (`<boot/fh.h>`, `CONFIG_BOOT_FH`), on every arch: Arm's
-Firmware Handoff, a transfer list in a region the defconfig gives. The RT1060 EVK:
+**Is.** `BOOT_HANDOVER_GENERIC(&config)` (`<boot/generic.h>`, `CONFIG_BOOT_GENERIC`), on every
+arch: pb's block (`<boot/pb_handover.h>`) in a region the defconfig gives. The RT1060 EVK:
 
 ```c
-static const struct boot_handover_fh_config boot_fh = {
+static const struct boot_handover_generic_config boot_generic = {
     .entry_bpak_id = 0x362fa9dd, /* bpak_id("app") */
 };
 ...
-    .boot_handover = BOOT_HANDOVER_FH(&boot_fh),
+    .boot_handover = BOOT_HANDOVER_GENERIC(&boot_generic),
 ```
 
 ```
-CONFIG_BOOT_FH=y
-CONFIG_BOOT_FH_REGION_BASE=0x20208000
-CONFIG_BOOT_FH_REGION_SIZE=0x1000
+CONFIG_BOOT_GENERIC=y
+CONFIG_BOOT_GENERIC_REGION_BASE=0x20208000
+CONFIG_BOOT_GENERIC_REGION_SIZE=0x1000
 ```
 
 - The entry is the part's load address, with every source. `image_base_address` and
   `image_size` are gone (`board.md` 2.4).
-- The next stage gets the specification's registers and the list (`boot.md` 5.4). An image
-  that ignores its registers keeps working.
+- The next stage gets the block's address in its first register and the block's magic in the
+  second (`boot.md` 5.4). An image that ignores its registers keeps working.
 - The region holds nothing else: no image data region overlaps it (section 7), and the image's
-  memory map keeps it free until the list is read (`board.md` 8).
+  memory map keeps it free until the block is read (`board.md` 8).
 - Every arch hands over in the same state (D-028). On ARMv7-M that is new: the image starts
   with the D-cache off and PRIMASK set, and turns them on itself.
-- **Not yet in the code**: the tag of pb's structure, which the list holds when the board
-  names no device tree part, isn't allocated in the specification. Until it is,
-  `PB_FH_TAG_HANDOVER` is a number from the non-standard range, and it will change.
+- It takes no device tree: a next stage that takes one uses the image handover.
 
-Rests on: D-028, D-039, `boot.md` 5.4, `board.md` 2.7.
+Rests on: D-028, D-039, D-106, `boot.md` 5.4, `board.md` 2.7.
 
 ## 5. `late_boot()` gets no header
 
@@ -833,8 +831,8 @@ its default (`platform.md` 6.2). Compare the defconfig with the closest one in `
 |                                        | `PLAT_IMX8M_COMMON` (D-018)                       |
 | `BOOT_AB_DRIVER`                       | `BOOT_POLICY_AB`. The old name is gone: a board   |
 |                                        | that names the policy without it doesn't link     |
-| `BOOT_ARMV7M_BAREMETAL`                | `BOOT_FH`, `BOOT_FH_REGION_BASE` and `_SIZE`      |
-|                                        | (section 4)                                       |
+| `BOOT_ARMV7M_BAREMETAL`                | `BOOT_GENERIC`, `BOOT_GENERIC_REGION_BASE` and    |
+|                                        | `_SIZE` (section 4)                               |
 | `BOOT_ATF`, as the whole driver        | `BOOT_ATF` and the handover's option (section 3)  |
 | None                                   | The platform's port for command mode, such as     |
 |                                        | `IMX6UL_CM_USB_OTG1` (section 8)                  |

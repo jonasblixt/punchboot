@@ -89,8 +89,8 @@ hands it over:
 
 - Linux or Xen with a device tree (below), started directly (armv7a), through TF-A's BL31
   (armv8a) or through OP-TEE.
-- Arm's [Firmware Handoff](https://github.com/FirmwareHandoff/firmware_handoff) transfer list,
-  for bare metal and RTOS images (the RT1060).
+- pb's generic handover, a small block of structures with pb's information, for bare metal
+  and RTOS images (the RT1060).
 
 Images are signed with ECDSA on P-256, P-384 or P-521, over a SHA-256, SHA-384 or SHA-512
 hash. The CAAM computes MD5 and SHA-256 and verifies the three curves; it computes SHA-384 and
