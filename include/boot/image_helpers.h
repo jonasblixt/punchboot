@@ -61,12 +61,12 @@ static inline int boot_image_load_addr(struct bpak_header *hdr, bpak_id_t part_i
  *
  * @return PB_OK, on verification success
  *        -PB_ERR_BAD_HEADER, on bad header magic
- *        -PB_ERR_BAD_KEYSTORE, if keystore is invalid or unavailable
  *        -PB_ERR_KEY_NOT_FOUND, if the key id in the header is not found
  *        -PB_ERR_KEY_REVOKED, if key has been revoked
  *        -PB_ERR_UNKNOWN_HASH, Unknown hash
- *        -PB_ERR_MEM, If signature data is too large
- *        -PB_ERR_SIGNATURE, on signature verification failure
+ *        -PB_ERR_BUF_TOO_SMALL, If signature data is too large
+ *        -PB_ERR_AUTHENTICATION_FAILED, on signature verification failure
+ *        or the RoT's or the hash's error
  */
 int boot_image_auth_header(struct bpak_header *hdr);
 

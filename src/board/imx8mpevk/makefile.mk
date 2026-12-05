@@ -5,7 +5,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# i.MX8M Plus EVK. pb runs from OCRAM at 0x920000, after the ROM's part of it.
+# i.MX8M Plus EVK. The SPL runs from OCRAM at 0x920000, after the ROM's part of
+# it; pb proper from DRAM (PB_ENTRY).
 
 src-y += $(BOARD)/board.c
 src-y += $(BOARD)/dram.c

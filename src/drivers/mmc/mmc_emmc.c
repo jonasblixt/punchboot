@@ -70,10 +70,6 @@ static const uint8_t tuning_blk_pattern_8bit[] = {
 #define CSD_TRAN_SPEED_MULT_SHIFT 3
 #define CSD_TRAN_SPEED_MULT_MASK  0x0f
 
-/*
- * The CSD TRAN_SPEED (bits 103:96, JESD84-B51 7.3.10), the clock limit of the
- * backward compatible timing. 0 if the field holds a reserved value.
- */
 /* CSD bits hi..lo, at most 32 of them: csd[3] holds bits 127:96 */
 static uint32_t csd_bits(const uint32_t csd[4], unsigned int hi, unsigned int lo)
 {
@@ -85,6 +81,10 @@ static uint32_t csd_bits(const uint32_t csd[4], unsigned int hi, unsigned int lo
     return value;
 }
 
+/*
+ * The CSD TRAN_SPEED (bits 103:96, JESD84-B51 7.3.10), the clock limit of the
+ * backward compatible timing. 0 if the field holds a reserved value.
+ */
 static unsigned int csd_tran_speed_hz(const uint32_t csd[4])
 {
     /* Bits 6:3, the multiplier times 10 */

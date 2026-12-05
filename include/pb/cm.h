@@ -106,7 +106,7 @@ int cm_board_init(void);
 void cm_request_reset_on_success(void);
 
 /**
- * Populate cm configuration struct
+ * Keep the board's command mode configuration: the pointer, not a copy
  *
  * @return PB_OK, on success
  */

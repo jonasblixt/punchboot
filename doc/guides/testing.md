@@ -34,7 +34,7 @@ CI runs these tests (D-006).
 ## Running
 
 ```sh
-scripts/pbdev test                           # build + all tests (~1 min cold, ~10 s warm)
+scripts/pbdev test                           # build + all tests (~4.5 min warm)
 scripts/pbdev test -DPB_SANITIZE=ON          # ASan + UBSan
 BUILD_DIR=build-host-cov scripts/pbdev test -DPB_COVERAGE=ON
 CTEST_ARGS="-L unit" scripts/pbdev test      # only unit tests (C, and the host tools' Python)
@@ -183,7 +183,8 @@ A single integration test, inside `scripts/pbdev shell`:
   Time is simulated: `plat_get_us_tick()` advances 1 us per call (the real `delay.c` runs),
   every uSDHC register read costs 1 us, and polling for more than 10 s fails as stuck.
   Faults: no response or bad CRC on a command, SWITCH_ERROR on a field, data CRC/timeout,
-  status error bits, every written block after n failing, power loss after n blocks;
+  status error bits, every written block after n failing, power loss after n blocks (no test
+  sets it yet);
   `emmc_model_rom_handover()` starts from where a
   boot ROM leaves the card. `test_mmc_models.c` checks the models themselves: a scripted host
   runs the standard sequences (DDR52, HS400 after tuning, SD high speed, SDR104 with CMD11)
@@ -253,9 +254,9 @@ and `configs/test_defconfig` were then removed.
 | `test_pbstate.py`     | new: the pbstate tool's command line on pb-host's disk, its library's symbols, a build  |
 |                       | with default partitions                                                                 |
 
-ctest runs 107 tests (2026-11-14): 97 labelled `unit` (78 CMocka programs, 16 compile checks, 2
-Kconfig checks and `unit.python`), the pytest suite `integration`, 7 `make`, 1 `compat`, 1 `doc`.
-The unit tests take about 4 s, the integration suite about 80 s with coverage.
+ctest runs 123 tests (2026-12-05): 113 labelled `unit` (89 CMocka programs, 20 compile checks,
+3 Kconfig checks and `unit.python`), the pytest suite `integration`, 7 `make`, 1 `compat`, 1
+`doc`. A warm run takes about 260 s with `PB_JOBS=6`, the integration suite about 80 s of it.
 
 Unit tests, by module under test:
 

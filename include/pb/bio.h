@@ -19,22 +19,23 @@
  * Block IO device flags
  *
  * These flags generally apply for the command mode interface, i.e. internally
- * there is always full access to the device. BIO_FLAG_BOOTABLE begin the
+ * there is always full access to the device. BIO_FLAG_BOOTABLE being the
  * only exception.
  *
  * \def BIO_FLAG_BOOTABLE
  * This is an acceptable boot device
  *
- * \def BIO_FLAG_RFU0
- * Reserved for future use
- *
- * \def BIO_FLAG_WRITEABLE
- * Write access
- *
  * \def BIO_FLAG_RFU1
  * Reserved for future use
  *
- * \def BIO_FLAG_RFU2
+ * \def BIO_FLAG_WRITABLE
+ * Write access
+ *
+ * \def BIO_FLAG_ERASE_BEFORE_WRITE
+ * The medium only clears bits when it is written: a write needs an erase
+ * first (bio.md 3.3)
+ *
+ * \def BIO_FLAG_RFU4, BIO_FLAG_RFU7 to BIO_FLAG_RFU15
  * Reserved for future use
  *
  * \def BIO_FLAG_VISIBLE

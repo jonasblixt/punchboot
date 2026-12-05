@@ -7,8 +7,8 @@
  *
  */
 
-#ifndef PLAT_IMX_GPT_H_
-#define PLAT_IMX_GPT_H_
+#ifndef INCLUDE_DRIVERS_TIMER_IMX_GPT_H
+#define INCLUDE_DRIVERS_TIMER_IMX_GPT_H
 
 #include <pb/pb.h>
 
@@ -36,4 +36,4 @@ int imx_gpt_init_24m(uintptr_t base);
 
 unsigned int imx_gpt_get_tick(void);
 
-#endif // PLAT_IMX_GPT_H_
+#endif // INCLUDE_DRIVERS_TIMER_IMX_GPT_H

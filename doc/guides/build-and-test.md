@@ -85,7 +85,8 @@ scripts/pbdev run <cmd...>
 
 - The image tag is a hash of `docker/`, so it rebuilds automatically when the Dockerfile changes.
 - The repo is mounted at the same path as on the host, and commands run as your uid.
-- `BUILD_DIR` and `CTEST_ARGS` are passed through into the container.
+- `BUILD_DIR`, `CTEST_ARGS`, `IMX8M_FW_DIR`, `PB_JOBS`, `PB_WERROR` and `PKG_CONFIG_PATH` are passed
+  through into the container.
 - If Docker says "permission denied", the shell predates being added to the `docker` group.
   Use `sg docker -c "scripts/pbdev ..."` or log in again.
 
@@ -165,12 +166,14 @@ hooks on PRs and autoupdates them weekly. With `select = ["ALL"]`, a ruff bump c
 
 ## CI (`.github/workflows/`)
 
-- `build.yml` (D-006). All jobs run through `scripts/pbdev`, so the image is built in every job:
+- `build.yml` (D-006). Its jobs run through `scripts/pbdev`, so the image is built in each, but
+  `compat`, which runs `scripts/ci/compat-guard.sh` on the runner:
   - **host-tests:** default and sanitizer builds, and the unit tests at 32 bits (`m32`, as jiffy's
     and the RT1060's pb; the 64-bit ports' tests left out).
   - **coverage:** the gcovr summary in the job log, and the line by line HTML report as the
     `coverage` workflow artifact (D-012). Not a gate.
-  - **firmware:** jiffy, imx8dxlevk, imx8mevk, imx8mpevk and imxrt1060evk `pb.bin`, and the i.MX8M's
+  - **firmware:** all seven boards' `pb.bin` (jiffy, imx8dxlevk, imx8qxmek, imx8mevk, imx8mpevk,
+    imxrt1060evk, pico8ml), and the i.MX8M's
     `spl.bin` (`binaries`). The i.MX8M boards are built
     with placeholder DDR training firmware (`IMX8M_FW_DIR` points `build-firmware.sh` at the real
     one, inside the repository): a compile check only. A warning fails the build (`PB_WERROR=1`,

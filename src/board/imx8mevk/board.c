@@ -128,10 +128,6 @@ static int board_hw_init(void)
     return usdhc_emmc_setup();
 }
 
-/*
- * Unfinished (F-033): no A/B state and no boot driver, so board_setup()
- * fails after the partitions and pb always enters command mode.
- */
 static const struct gpt_part_table gpt_tbl_default[] = {
     {
         .uu = UUID_2af755d8_8de5_45d5_a862_014cfa735ce0,

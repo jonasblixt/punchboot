@@ -7,8 +7,8 @@
  *
  *
  * This module implements a simple interface to the NXP CAAM block. It only
- * supports one operation at the time, for example it's undefined to have
- * a running hash context while starting a signature verification operation.
+ * supports one operation at the time: a signature verification while a hash
+ * runs is refused, by the core (-PB_ERR_STATE, src/crypto.c, D-071).
  *
  * Limitations:
  *  - Only one hash context is supported

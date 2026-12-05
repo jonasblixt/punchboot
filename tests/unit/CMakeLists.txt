@@ -1006,9 +1006,8 @@ pb_unit_test(test_mmc_emmc
 )
 target_compile_definitions(test_mmc_emmc PRIVATE CONFIG_MMC_CORE_HS200_TUNE=1)
 
-# The uSDHC driver and mmc_core against a uSDHC register model with the
-# e.MMC model on its bus. DMA addresses are 32 bits: -no-pie keeps the
-# buffers below 4 GiB.
+# The CAAM driver's RNG4 instantiation against a model of the controller
+# page, one job ring and the RNG's state handles
 pb_unit_test(test_imx_caam SOURCES
     ${PB_DMA_MODEL}
     ${PROJECT_SOURCE_DIR}/src/crypto.c
@@ -1049,6 +1048,9 @@ target_include_directories(test_caam_crypto BEFORE PRIVATE
 target_compile_options(test_caam_crypto PRIVATE -fno-pie)
 target_link_options(test_caam_crypto PRIVATE -no-pie)
 
+# The uSDHC driver and mmc_core against a uSDHC register model with the
+# e.MMC model on its bus. DMA addresses are 32 bits: -no-pie keeps the
+# buffers below 4 GiB.
 pb_unit_test(test_imx_usdhc
     SOURCES
         ${PB_BIO_CONFORMANCE}

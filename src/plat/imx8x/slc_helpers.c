@@ -77,7 +77,7 @@ int imx8x_slc_set_configuration_locked(void)
  * SCFW. No EOL (F-263).
  *
  * The i.MX8DXL has no set_configuration_locked: the build can't sign pb for
- * it yet (imx8xl_sign_image in its board's makefile.mk), and a closed DXL
+ * it yet (imx8x_sign_image in src/plat/imx8x/makefile.mk), and a closed DXL
  * would refuse the only image there is. 'slc lock' answers NOT_SUPPORTED
  * until signing exists (F-212).
  */
