@@ -91,6 +91,18 @@ const struct slc_ops plat_slc = {
 
 int plat_early_init(void)
 {
+    /*
+     * ERR050538 (F-473): with the SJC_DISABLE fuse blown, a system reset
+     * can fail HAB, when JTAG_TCK toggles while the fuses reload and the SoC
+     * takes JTAG for active. A pull-down on JTAG_TCK (GPIO_AD_B0_07) holds
+     * it low. It is the pad's reset value, but the IOMUXC keeps the pad over
+     * a system reset, as an image that ran before left it: set again, so
+     * that a reset while pb runs (its own, the watchdog's) has it.
+     */
+    mmio_clrsetbits_32(SW_PAD_CTL_PAD_GPIO_AD_B0_07,
+                       IMXRT_IOMUX_PUS(3),
+                       IMXRT_IOMUX_PKE | IMXRT_IOMUX_PUE | IMXRT_IOMUX_PUS(0));
+
     /* The WDOGs' power-down counters, whether the watchdog is used or not */
     mmio_clrsetbits_32(IMXRT_CCM_CCGR3, 0, CCGR3_WDOG1);
     mmio_clrsetbits_32(IMXRT_CCM_CCGR5, 0, CCGR5_WDOG2);
