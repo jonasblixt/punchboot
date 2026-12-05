@@ -161,7 +161,7 @@ The A/B state is shared with the OS, which confirms an update with `pbstate`
 | Linux or Xen, started by pb            | `BOOT_HANDOVER_IMAGE()`      | `boot.md` 5.2 |
 | The same behind TF-A's BL31 (ARMv8-A,  | `BOOT_HANDOVER_IMAGE()` with | `boot.md` 5.3 |
 | where pb runs at EL3)                  | `BOOT_DELIVERY_TFA()`        |               |
-| An RTOS, an application, anything else | `BOOT_HANDOVER_FH()`         | `boot.md` 5.4 |
+| An RTOS, an application, anything else | `BOOT_HANDOVER_GENERIC()`    | `boot.md` 5.4 |
 
 jiffy: the image handover, with the parts `kernel`, `dt` and `ramdisk`, the device tree's
 address in r2, and the kernel command line as the handover's `bootargs` and `bootargs_verbose`
