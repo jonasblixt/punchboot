@@ -5,9 +5,7 @@
 #include <pb/pb.h>
 #include <pb/plat.h>
 
-extern char _code_start, _code_end, _data_region_start, _data_region_end, _ro_data_region_start,
-    _ro_data_region_end, _zero_region_start, _zero_region_end, _stack_start, _stack_end,
-    _no_init_start, _no_init_end, end;
+extern char _stack_start, _stack_end;
 
 const char *exception_strings[] = { "Undefined", "SVC", "Prefetch", "Abort", "IRQ", "FIQ" };
 
