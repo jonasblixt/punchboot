@@ -114,8 +114,6 @@ struct dwc3_ep {
     bool cmd_complete; /* EPCmdCmplt received (End Transfer) */
     uint8_t rsc_idx;
     uint16_t mps;
-    void *buf;
-    size_t length;
 };
 
 /* Endpoint 0 control transfer state */
@@ -355,13 +353,12 @@ static void dwc3_read_events(void)
 }
 
 /*
- * Start a transfer of 'size' bytes into or from 'buf' ('length' of them
- * valid), and with 'bounce' > 0 an OUT transfer whose last 'bounce' bytes
- * go to the driver's bounce buffer: two TRBs, chained, CSP=0, so that a
- * short packet ends both (8MP RM Table 11-1, Figure 11-10)
+ * Start a transfer of 'length' bytes into or from 'buf', and with
+ * 'bounce' > 0 an OUT transfer whose last 'bounce' bytes go to the driver's
+ * bounce buffer: two TRBs, chained, CSP=0, so that a short packet ends both
+ * (8MP RM Table 11-1, Figure 11-10)
  */
-static int
-dwc3_start_trbs(usb_ep_t ep, void *buf, size_t length, size_t size, size_t bounce, uint32_t trbctl)
+static int dwc3_start_trbs(usb_ep_t ep, void *buf, size_t length, size_t bounce, uint32_t trbctl)
 {
     struct dwc3_trb *trb = &trbs[ep].trb[0];
     uintptr_t trb_addr = (uintptr_t)trb;
@@ -381,7 +378,7 @@ dwc3_start_trbs(usb_ep_t ep, void *buf, size_t length, size_t size, size_t bounc
 
     trb->bptrl = (uint32_t)buf_addr;
     trb->bptrh = (uint32_t)((uint64_t)buf_addr >> 32);
-    trb->size = size & TRB_SIZE_BUFSIZ_MASK;
+    trb->size = length & TRB_SIZE_BUFSIZ_MASK;
 
     if (bounce > 0) {
         struct dwc3_trb *last = &trbs[ep].trb[1];
@@ -416,8 +413,6 @@ dwc3_start_trbs(usb_ep_t ep, void *buf, size_t length, size_t size, size_t bounc
     ep_dma[ep].begun = true;
 
     eps[ep].complete = false;
-    eps[ep].buf = buf;
-    eps[ep].length = length;
 
     /* Parameter 0: TD address high, parameter 1: low */
     rc = dwc3_command(
@@ -437,9 +432,9 @@ dwc3_start_trbs(usb_ep_t ep, void *buf, size_t length, size_t size, size_t bounc
 }
 
 /* A transfer of one TRB */
-static int dwc3_start_trb(usb_ep_t ep, void *buf, size_t length, size_t size, uint32_t trbctl)
+static int dwc3_start_trb(usb_ep_t ep, void *buf, size_t length, uint32_t trbctl)
 {
-    return dwc3_start_trbs(ep, buf, length, size, 0, trbctl);
+    return dwc3_start_trbs(ep, buf, length, 0, trbctl);
 }
 
 /* End an active transfer and wait for the command complete event (RM 11.2.2.7.7) */
@@ -485,8 +480,7 @@ static int dwc3_arm_setup(void)
 {
     int rc;
 
-    rc = dwc3_start_trb(
-        USB_EP0_OUT, &setup_pkt, DWC3_SETUP_PKT_SIZE, DWC3_SETUP_PKT_SIZE, TRBCTL_CONTROL_SETUP);
+    rc = dwc3_start_trb(USB_EP0_OUT, &setup_pkt, DWC3_SETUP_PKT_SIZE, TRBCTL_CONTROL_SETUP);
 
     if (rc != PB_OK)
         return rc;
@@ -593,7 +587,7 @@ static bool dwc3_ep0_wait(usb_ep_t ep, bool not_ready, unsigned int stage)
             if (stage == DEPEVT_CTRL_STAGE_STATUS && ep0.data_stage && eps[USB_EP0_IN].not_ready &&
                 eps[USB_EP0_IN].not_ready_stage == DEPEVT_CTRL_STAGE_DATA) {
                 eps[USB_EP0_IN].not_ready = false;
-                if (dwc3_start_trb(USB_EP0_IN, NULL, 0, 0, TRBCTL_NORMAL) != PB_OK)
+                if (dwc3_start_trb(USB_EP0_IN, NULL, 0, TRBCTL_NORMAL) != PB_OK)
                     return false;
             }
         } else if (eps[ep].complete) {
@@ -653,7 +647,7 @@ static int dwc3_udc_xfer_start(usb_ep_t ep, void *buf, size_t length)
         }
 
         ep0.data_stage = true;
-        return dwc3_start_trb(ep, buf, length, length, TRBCTL_CONTROL_DATA);
+        return dwc3_start_trb(ep, buf, length, TRBCTL_CONTROL_DATA);
     }
 
     /* A read of 0 bytes isn't a transfer (usb.md 2.3), as the cdns3 has it.
@@ -684,7 +678,7 @@ static int dwc3_udc_xfer_start(usb_ep_t ep, void *buf, size_t length)
         bounce = eps[ep].mps - (length % eps[ep].mps);
 
     ep_short[ep].size = length;
-    return dwc3_start_trbs(ep, buf, length, length, bounce, TRBCTL_NORMAL);
+    return dwc3_start_trbs(ep, buf, length, bounce, TRBCTL_NORMAL);
 }
 
 /* The controller ends an OUT TRB at a short packet by itself, without an
@@ -788,7 +782,7 @@ static int dwc3_udc_xfer_zlp(usb_ep_t ep)
         return PB_OK;
 
     if (!ep0.aborted && dwc3_ep0_wait(ep, true, DEPEVT_CTRL_STAGE_STATUS)) {
-        if (dwc3_start_trb(ep, NULL, 0, 0, trbctl) != PB_OK || !dwc3_ep0_wait(ep, false, 0))
+        if (dwc3_start_trb(ep, NULL, 0, trbctl) != PB_OK || !dwc3_ep0_wait(ep, false, 0))
             ep0.aborted = true;
     } else {
         ep0.aborted = true;

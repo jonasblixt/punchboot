@@ -73,11 +73,10 @@ config_err_out:
     return err;
 }
 
-static int pb_boot_state_defaults(struct pb_boot_state *state)
+static void pb_boot_state_defaults(struct pb_boot_state *state)
 {
     memset(state, 0, sizeof(struct pb_boot_state));
     state->magic = PB_STATE_MAGIC;
-    return PB_OK;
 }
 
 /* NOR flash only clears bits when it is written: erase the state's blocks

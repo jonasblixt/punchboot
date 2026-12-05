@@ -454,7 +454,7 @@ static void imx_ci_udc_flush_all(void)
     }
 }
 
-static int imx_ci_udc_irq_process(void)
+static void imx_ci_udc_irq_process(void)
 {
     uint32_t tmp;
     uint32_t sts = mmio_read_32(imx_ci_udc_base + CI_USBSTS);
@@ -519,8 +519,6 @@ static int imx_ci_udc_irq_process(void)
 
     if (sts & USBSTS_UEI)
         LOG_ERR("IMX_CI_UDC: Error %" PRIx32, sts);
-
-    return PB_OK;
 }
 
 /*
@@ -854,10 +852,7 @@ static int imx_ci_udc_xfer_complete(usb_ep_t ep)
     if (ep >= USB_EP_END)
         return -PB_ERR_PARAM;
 
-    rc = imx_ci_udc_irq_process();
-
-    if (rc != PB_OK)
-        return rc;
+    imx_ci_udc_irq_process();
 
     /* A bus reset or an unplug ends a bulk transfer: lost. A flush that
      * failed ends every transfer until init or stop */
@@ -1100,10 +1095,7 @@ static int imx_ci_udc_poll_setup_pkt(struct usb_setup_packet *pkt)
         return PB_OK;
     }
 
-    rc = imx_ci_udc_irq_process();
-
-    if (rc != PB_OK)
-        return rc;
+    imx_ci_udc_irq_process();
 
     return -PB_ERR_AGAIN;
 }

@@ -85,8 +85,6 @@ static int auth_token(uint32_t key_id, uint8_t *sig, size_t size)
         LOG_ERR("Authentication failed (%i) %i", rc, verified);
         return -PB_ERR_AUTHENTICATION_FAILED;
     }
-
-    return -PB_ERR_AUTHENTICATION_FAILED;
 }
 #endif
 

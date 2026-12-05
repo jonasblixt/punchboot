@@ -111,15 +111,12 @@ int cm_cmd_part_activate(void)
 /* BOOT_STATUS: the partition the policy boots */
 int cm_cmd_boot_status(void)
 {
-    int rc = PB_OK;
-
     struct pb_result_boot_status boot_result = { 0 };
     boot_get_boot_partition(boot_result.uuid);
 
-    pb_wire_init_result2(&cm_result, cm_error_to_wire(rc), &boot_result, sizeof(boot_result));
-    rc = PB_RESULT_OK;
+    pb_wire_init_result2(&cm_result, PB_RESULT_OK, &boot_result, sizeof(boot_result));
 
-    return rc;
+    return PB_RESULT_OK;
 }
 
 /* BOOT_PART: the boot from a partition, which sends its result itself */
