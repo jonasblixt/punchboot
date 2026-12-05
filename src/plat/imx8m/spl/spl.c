@@ -8,8 +8,9 @@
  * The i.MX8M's SPL (D-088, plat-imx.md 2): it brings up DRAM and leaves
  * loading and authenticating pb proper to the ROM (spl_imx8mq.c,
  * spl_imx8mp.c). The i.MX8MQ's also brings up USB1 when the ROM is in its
- * serial downloader, which can't load pb proper (D-089). No console: its
- * lines are in the RAM log, which pb proper keeps and prints.
+ * serial downloader, which can't load pb proper (D-089). Its lines are in
+ * the RAM log, which pb proper keeps and prints, and on the console when the
+ * board sets one up (imx8m_spl_console_init(), spl.h).
  */
 
 #include <drivers/timer/imx_gpt.h>
@@ -62,7 +63,7 @@ int imx8m_spl_usb_init(void)
 #ifdef CONFIG_ENABLE_WATCHDOG
 /* WDOG1 armed while the SPL serves a host and calls the ROM's HAB (D-089):
  * what hangs there resets, and the ROM is in its serial downloader again.
- * pb proper arms it again, with its own time (plat_init()) */
+ * pb proper arms it again, with its own time (plat_early_init()) */
 void imx8m_spl_wdog_start(unsigned int timeout_s)
 {
     mmio_write_32(CCM_CORE_CLK_ROOT_GEN_TAGET_SET(WDOG_CLK_ROOT), CLK_ROOT_ON);

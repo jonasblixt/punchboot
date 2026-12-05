@@ -94,7 +94,8 @@ struct board {
 
     /* The handover: BOOT_HANDOVER_IMAGE() or BOOT_HANDOVER_GENERIC() */
     struct boot_handover boot_handover;
-    /* Its delivery: BOOT_DELIVERY_TFA(). Absent: directly */
+    /* Its delivery: BOOT_DELIVERY_TFA() or BOOT_DELIVERY_OPTEE(). Absent:
+     * directly */
     struct boot_delivery boot_delivery;
 
     /* The image data regions, the only memory an image's parts are loaded

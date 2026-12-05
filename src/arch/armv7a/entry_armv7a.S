@@ -57,7 +57,7 @@ pb_entry:
      * left (RM 8.4.4): a valid line it left would answer for memory written
      * since. With the MMU off pb's data accesses are Strongly-ordered and
      * allocate nothing, so nothing of pb's is in them until the MMU is on
-     * (plat_mmu_init()). Uses r0-r6 and r9-r11, no stack */
+     * (pb_mmu_init()). Uses r0-r6 and r9-r11, no stack */
     bl      invalidate_cache_v7
 
     /* Enable I$ and D$ */

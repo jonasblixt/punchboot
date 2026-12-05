@@ -16,7 +16,6 @@
     File = "__CSFK_PEM__"
 
 [Authenticate CSF]
-# Whole line comment
 
 [Unlock]
     # HAB locks SRK_REVOKE unless the image unlocks it: pb revokes keys in

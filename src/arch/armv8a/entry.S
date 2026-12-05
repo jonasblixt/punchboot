@@ -70,7 +70,7 @@ master_cpu:
 
     /* Empty the data and unified caches, by set/way to the level of
      * coherency, before the MMU and the D-cache are turned on
-     * (plat_mmu_init()) (F-207). Their contents are UNKNOWN until
+     * (pb_mmu_init()) (F-207). Their contents are UNKNOWN until
      * invalidated (Arm ARM), and on the i.MX8M the ROM runs on this core
      * with the MMU on and the D-cache on during the image's authentication,
      * off after it, unless DCACHE_DIS is fused (8MP RM 6.1.4.4): a valid

@@ -33,7 +33,7 @@ BOOT_SIGN_KEY="${BOOT_SIGN_KEY:-${PB_DIR}/pki/secp256r1-key-pair.pem}"
 ROOT_SIGN_KEY="${ROOT_SIGN_KEY:-${PB_DIR}/pki/secp256r1-key-pair.pem}"
 KEY_ID="pb-development"
 
-# The GPT of both boards (src/board/<board>/board.c): System A/B are
+# The GPT of the four boards below (src/board/<board>/board.c): System A/B are
 # 30 MiB, Root A/B 128 MiB
 BOOT_MAX_SIZE=$((30 * 1024 * 1024))
 ROOT_MAX_SIZE=$((128 * 1024 * 1024))

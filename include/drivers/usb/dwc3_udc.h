@@ -14,4 +14,4 @@
 
 int imx_dwc3_udc_init(uintptr_t base);
 
-#endif // PLAT_IMX_DWC3_H_
+#endif // INCLUDE_DRIVERS_USB_DWC3_UDC_H

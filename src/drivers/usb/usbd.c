@@ -308,7 +308,7 @@ static int usbd_enumerate(struct usb_setup_packet *setup)
 
         if (rc != PB_OK) {
             LOG_ERR("Configuration failed (%i)", rc);
-            // Here we should stall the endpoint
+            /* Not stalled: the status stage is already sent */
             break;
         }
         enumerated = true;

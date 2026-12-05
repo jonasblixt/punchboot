@@ -21,7 +21,7 @@
 /* The SCFW's services a board uses (platform.md 7, D-056): its pads and the
  * clocks and power of its peripherals (pad, pm), the boot button and the boot
  * type (misc), the SECO (seco). The builds, the SoC and the temperature are in
- * the log at boot (plat_init()). A board includes this header, never the
+ * the platform's information (plat_get_info()). A board includes this header, never the
  * services' by their path */
 #include <plat/imx8x/sci/ipc.h>
 #include <plat/imx8x/sci/svc/misc/api.h>

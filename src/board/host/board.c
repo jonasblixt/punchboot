@@ -5,8 +5,8 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Test board for the host platform. Mirrors src/board/test (QEMU) so the same
- * partition layout, keys and board commands are available to the tests.
+ * Test board for the host platform: a partition layout, keys and board
+ * commands for the tests.
  */
 
 #include <board_defs.h>

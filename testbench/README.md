@@ -237,9 +237,9 @@ Not punchboot's: the base board's I/O expander at I2C 4-0020 doesn't answer
 (`pca953x ... -5`), so the I2C mux that takes its reset from it and two clock
 controllers never probe. eth0 had no cable.
 
-pb's USB on the MEK (cdns3) can't send its serial number string (F-159): `punchboot
-list` and `-u` don't see the board, the CLI without `-u` does when it is the only
-board on USB.
+pb's USB on the MEK (cdns3) sends its serial number string since 3.0.0, and the host
+finds an older pb that can't by its identifier (F-159): `punchboot list` and `-u` see
+the board.
 
 ### Linux's kernel log in pb (ramoops)
 
