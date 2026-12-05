@@ -1,19 +1,20 @@
 # The boot flow contract
 
 **State: reviewed (2026-11-11), D-032, D-038 to D-041, D-043, D-044, D-046, D-048, D-050,
-D-055, D-061.** Level 2 (`process.md`).
+D-055, D-061, D-106.** Level 2 (`process.md`).
 
-No open items. The draft's seventeen, as decided and written into the text:
+No open items. The draft's seventeen, as decided and written into the text, and five on the
+generic handover from D-106 (5.4):
 
 | Item | Rule                                                                                    | By             |
 | ---- | --------------------------------------------------------------------------------------- | -------------- |
-| 1    | The transfer list is always in a board region, so a DT is copied into it (5.4)          | D-039          |
-| 2    | Firmware Handoff replaces `simple` (5.4)                                                | D-039          |
+| 1    | The generic handover's block is always in a board region (5.4)                          | D-039, D-106   |
+| 2    | The generic handover, pb's own, replaces `simple` (5.4)                                 | D-039, D-106   |
 | 3    | Speculative mode also starts with no slot enabled, A first; for now (3.6)               | D-040          |
 | 4    | Preparing the handover is part of a candidate's attempt; a failed lockdown tries no     | Level 1, D-038 |
 |      | other candidate (2)                                                                     |                |
 | 5    | `boot part` takes only the policy's candidates, with every policy (6)                   | D-039          |
-| 6    | pb's structure's fields, with room for 16 keys (5.4); the Kconfig names (3.5, 3.6, 5.4) | D-040          |
+| 6    | pb's structure's fields, with room for 16 keys (5.4); the Kconfig names (3.5, 3.6, 5.4) | D-040, D-106   |
 |      | pb's status: a string list in the DT, bit flags in pb's structure (5.6)                 | D-041          |
 | 7    | An image with a part outside the hash is refused (4.2)                                  | D-035          |
 | 8    | `boot status` stays "the enabled slot" for A/B (3.4)                                    | Level 1, D-038 |
@@ -25,9 +26,14 @@ No open items. The draft's seventeen, as decided and written into the text:
 |      | (3.2)                                                                                   |                |
 | 13   | A boot command mode started keeps today's values in the handover (5.6)                  | Level 1, D-038 |
 | 14   | `BOOT_AB_SPECULATIVE` is the only switch for speculative mode (3.6)                     | D-040          |
-| 15   | pb's structure isn't released before its tag is allocated (5.4)                         | Level 1, D-038 |
+| 15   | pb's block needs no allocation: its tags are pb's (5.4)                                 | D-106          |
 | 16   | `linux,initrd-*` stay 32 bits where both addresses fit (5.2)                            | Level 1, D-038 |
 | 17   | The preconditions are checked before `early_boot()` (2)                                 | D-039          |
+| 18   | The generic handover's registers: a0 = the block, a1 = the magic, on every arch (5.4)   | D-106          |
+| 19   | Its names: `BOOT_GENERIC`, its region's, `BOOT_HANDOVER_GENERIC()` (5.4)                | D-106          |
+| 20   | An entry's second field is its header's size (5.4)                                      | D-106          |
+| 21   | Tags 0x8000 to 0xffff are a board's own (5.4)                                           | D-106          |
+| 22   | The receiver clears the magic once it has read the block (5.4)                          | D-106          |
 | 18   | The delivery through OP-TEE on ARMv7-A (5.7)                                            | D-085          |
 
 From the final read: pb's status stays and pb's version joins pb's information (5.6, D-043); the
@@ -61,7 +67,7 @@ finding removes the marker.
 | Source             | Where an image's bytes come from: a partition, the host's stream, memory mapped flash    |
 | Verification       | The core's checks: the header's signature, where the parts land, the payload's hash      |
 | Handover           | What the next stage gets: an entry, four arguments and what pb wrote in memory for it,   |
-|                    | including pb's information (5.6). Two: image (Linux, Xen) and Firmware Handoff           |
+|                    | including pb's information (5.6). Two: image (Linux, Xen) and generic                    |
 | Delivery           | How the handover reaches the next stage: directly (`arch_jump()`) or through TF-A,       |
 |                    | whose BL31 pb starts and which passes the handover on to BL33                            |
 
@@ -77,9 +83,9 @@ its name (`boot bpak`), so that another format can come next to it (`system.md` 
 
 Standards it leans on (`principles.md` 5): the Linux boot protocol
 (`Documentation/arch/arm/booting.rst`, `arm64/booting.rst`), which Xen follows too (xenbits,
-`misc/arm/booting.txt`), TF-A's `bl_params` (v2), OP-TEE's entry convention (TF-A's opteed), Arm's
-Firmware Handoff (transfer list version 2, register convention 1), the devicetree specification's
-`/chosen`.
+`misc/arm/booting.txt`), TF-A's `bl_params` (v2), OP-TEE's entry convention (TF-A's opteed), the
+devicetree specification's `/chosen`. The generic handover is pb's own (5.4, D-106): Arm's
+Firmware Handoff carries pb's information only under a tag its specification allocates.
 
 ## 2. The boot flow
 
@@ -312,7 +318,7 @@ The in place source's rules:
   place that is the address the part was linked for, so the image has it anyway.
 - Placement (4.3): the candidate's mapped range, without the header, is the allowed memory for
   its parts. An image for slot A that was written to slot B is therefore refused as a candidate,
-  not started. The handover's own memory (the Firmware Handoff region) is in RAM as always.
+  not started. The handover's own memory (the generic handover's region) is in RAM as always.
 - The header is where the format has it in a partition (4.4), read through the map, as for a
   partition that is loaded. The board gives no address for it (D-048): released pb's
   `get_in_mem_image()` doesn't come back.
@@ -322,9 +328,9 @@ The in place source's rules:
 - Every image released pb accepted has its parts at their load address, so none is refused.
 - **No device tree in place with the image handover** (D-092, F-291): it grows and patches the
   tree where it is (5.5), which in place is the flash. Such an image is refused before the
-  tree is read, with `-PB_ERR_NOT_SUPPORTED`, for good; a kernel alone boots in place. In
-  place with a device tree goes through Firmware Handoff, which copies the tree into its
-  region (5.4). No released configuration is refused: in place is new in 3.0.0 (D-048).
+  tree is read, with `-PB_ERR_NOT_SUPPORTED`, for good; a kernel alone boots in place. The
+  generic handover takes no device tree (5.4, D-106), so none goes in place. No released
+  configuration is refused: in place is new in 3.0.0 (D-048).
 
 ### 4.2 The sequence
 
@@ -358,7 +364,7 @@ inside one of them and overlaps no other part. Address ranges that wrap are refu
 address the arch can't hold (above 4 GiB on a 32-bit arch) is refused. The in place source: 4.1.
 
 The rule names nothing of pb's. That no region holds pb's sections (all of them, the trust anchors
-and the RAM log too) or what a handover writes outside the parts (the Firmware Handoff region,
+and the RAM log too) or what a handover writes outside the parts (the generic handover's region,
 5.4, and TF-A's `bl_params` where the platform puts them, 5.3) is checked once, on the board's
 list, before any image is read (`board.md` 3, `platform.md` 5.3). A list that fails is the
 board's failure (`board.md` 2.1), not a refused image. A board without a list loads nothing:
@@ -403,8 +409,8 @@ by a build that has bpak; a product's build may leave it out (D-061).
 ### 5.1 The model
 
 A handover turns the verified header and pb's information (5.6) into an entry, four arguments and
-what it wrote in memory (a DT's `/chosen`, a transfer list). There are two, image (5.2) and
-Firmware Handoff (5.4), and three deliveries:
+what it wrote in memory (a DT's `/chosen`, pb's block). There are two, image (5.2) and
+generic (5.4), and three deliveries:
 
 - **Directly**: `arch_jump(entry, a0..a3)`, at the exception level pb runs at, in the arch's
   handover state (D-028).
@@ -416,7 +422,7 @@ Firmware Handoff (5.4), and three deliveries:
 
 One handover and one delivery per board, chosen by the board's data (D-046, `board.md` 2.7):
 `board.boot_handover` is the handover's object with the board's configuration for it
-(`BOOT_HANDOVER_IMAGE(&config)`, `BOOT_HANDOVER_FH(&config)`), `board.boot_delivery` the delivery's
+(`BOOT_HANDOVER_IMAGE(&config)`, `BOOT_HANDOVER_GENERIC(&config)`), `board.boot_delivery` the delivery's
 (`BOOT_DELIVERY_TFA(&config)`, `BOOT_DELIVERY_OPTEE(&config)`; absent: directly). Each section
 below says what the board gives. Not by the image: the same parts have meant different things
 on different boards (the DXL's `atf` was started directly, as an image, the MEK's goes through
@@ -468,7 +474,7 @@ ARMv8-A only. The board gives: BL31's part and BL32's (optional). pb jumps to BL
 `bl_params` (v2) and x1 to x3 = 0. `bl_params` hold:
 
 - **BL33**: its entry and SPSR (AArch64; EL2 when the CPU has it, else EL1), and as its arguments
-  the board's handover: image (Linux, Xen) or Firmware Handoff. A part of the image is loaded at
+  the board's handover: image (Linux, Xen) or generic. A part of the image is loaded at
   the entry; an image without it is refused.
 - **BL32** (optional): OP-TEE's convention, as TF-A's opteed reads it. arg0 = OP-TEE's execution
   state as TF-A encodes it (`MODE_RW_64` or `MODE_RW_32`), from the image's attribute for it
@@ -481,45 +487,72 @@ as an image, with x0 = 0 and without naming BL33; the kernel's part is BL33 now 
 TF-A's own transfer list (tag 0x102, the
 AArch64 entry point info) is a later path, for a BL31 that takes it.
 
-### 5.4 Handover : Firmware Handoff, generic [optional, CONFIG_BOOT_FH]
+### 5.4 Handover : generic [optional, CONFIG_BOOT_GENERIC]
 
 Released pb (`armv7m_baremetal`) passed nothing, so images that ignore their registers keep
 working. It replaces `simple`, it doesn't stand next to it.
 
-For any next stage: an RTOS, an application, a hypervisor, a stage that parses a DT. The board
-gives: the entry's part (on ARMv7-M its vector table, D-028; in place, its mapped address), the
-DT's part (optional), and with it the kernel command line and the DT hook (both optional, 5.5).
-The region is Kconfig's, below.
+For a next stage that takes no device tree: an RTOS, an application, a hypervisor. pb's
+information (5.6) is in a block of pb's own, in a region of the board's (D-106). The board gives
+the entry's part (on ARMv7-M its vector table, D-028; in place, its mapped address). A next
+stage that takes a device tree uses the image handover (5.2).
 
-| Arch    | Registers                                                                                |
-| ------- | ---------------------------------------------------------------------------------------- |
-| AArch64 | x0 = the DT in the list or 0, x1 = 0x4a0fb10b with bits 39:32 = 1, x2 = 0, x3 = the list |
-| AArch32 | r0 = 0, r1 = 0x0fb10b with bits 31:24 = 1, r2 = the DT in the list or 0, r3 = the list   |
-| ARMv7-M | AArch32's. The specification covers AArch64 and AArch32 only: pb's extension             |
+On every arch: a0 = the block, a1 = the magic (`PB_HANDOVER_MAGIC`), a2 = a3 = 0. That
+is x0 to x3 on AArch64, r0 to r3 on AArch32 and ARMv7-M. A C entry gets the block and the magic
+as its first two arguments.
 
-The transfer list holds one of two, never both:
+The region is Kconfig's (`BOOT_GENERIC_REGION_BASE` and `BOOT_GENERIC_REGION_SIZE`): checked like
+a part (4.3), 8-byte aligned, at least 184 bytes (the header, `INFO`'s entry header and its
+data). The image's memory map keeps it free until the next stage has read or moved the block:
+it is part of the board's interface to image authors (`board.md` 8). pb writes a new block on
+every boot it hands over with this handover, at the region's start.
 
-- **The image's DT**, when the board names a DT part: pb opens the verified DT into the list's
-  FDT entry (tag 1) with the headroom (`fdt_open_into()` copies and grows in one step), then the
-  board's hook and pb's `/chosen` work on that copy (5.5). The register points to it. The headroom
-  is the region's, so this handover needs none at the part's load address (4.3). An image without
-  the part fails to boot, and so does a DT that doesn't fit the region with its headroom.
-- **pb's structure**, when the board names none: one entry with pb's tag.
-
-The list is in a region of the board's (`BOOT_FH_REGION_BASE` and `BOOT_FH_REGION_SIZE`), also
-with a DT: pb's information changes on every boot, it isn't part of the image. The region is
-checked like a part (4.3) and is 8-byte aligned. The image's memory map keeps it free until the
-next stage has read or moved the list: it is part of the board's interface to image authors
-(`board.md` 8). The list is version 2 with checksums on, and has no pointers into itself (the next
-stage may move it). The specification describes the checksum byte in two ways
-(`firmware-handoff.md`): the code follows the reference library and is tested against a receiver.
-
-pb's structure: little-endian, no pointers, fields only appended (D-008). The entry's `data_size`
-is its size, so a receiver reads the fields `data_size` covers, and the structure carries no size
-or version of its own.
+The block (`boot/pb_handover.h`, for a receiver to copy): little-endian, no pointers, so the
+next stage may move it. Its header, then its entries:
 
 ```c
-struct pb_fh_handover {
+#define PB_HANDOVER_MAGIC    0x4f484250 /* "PBHO" in memory */
+#define PB_HANDOVER_VERSION  1
+
+struct pb_handover_header {
+    uint32_t magic;           /* PB_HANDOVER_MAGIC */
+    uint16_t version;         /* the container's: PB_HANDOVER_VERSION */
+    uint16_t hdr_size;        /* 16: the first entry starts here */
+    uint32_t size;            /* the header and the entries, a multiple of 8 */
+    uint32_t crc32;           /* over 'size' bytes, with this field as 0 */
+};
+
+struct pb_handover_entry {
+    uint16_t tag;             /* PB_HANDOVER_TAG_* */
+    uint16_t hdr_size;        /* 8: the data starts here; an entry's header may grow */
+    uint32_t size;            /* the data's bytes */
+};
+```
+
+- **The entries** follow the header. Each starts at a multiple of 8: the next one after
+  `hdr_size` + `size` bytes, rounded up. The padding is zero and counts in `size` and the
+  CRC. The last entry ends at the header's `size`.
+- **The CRC-32** is zlib's, the one GPT uses: `crc32()` in pb, `zlib.crc32` in Python,
+  `crc32_ieee()` in Zephyr. It tells pb's block from one that something else wrote over, or
+  from garbage. It defends against nothing: whoever can write the region can compute it
+  (D-106).
+- **The version** is the container's, and changes only if a receiver of version 1 couldn't
+  read the block, which section 7 rules out. A receiver refuses another.
+- **A receiver** checks the magic, the version, that `size` lies inside the region, and the
+  CRC. It then walks the entries, skips a tag it doesn't know, and reads of an entry the fields
+  its `size` covers: a field it doesn't cover was added after the pb that booted.
+- **It clears the magic** once it has read the block, where it can write the region, so
+  that a next stage started without pb (a debugger, a reset that skips pb) finds no block
+  rather than an old one. Recommended, not required: pb can't check it.
+- **The tags**: 0 is never used; 1 to 0x7fff are pb's, given here and never reused; 0x8000 to
+  0xffff are a board's own, never pb's (no hook writes one yet). Each tag says whether its entry appears more than once.
+
+| Tag | Entry  | Data                                                                               |
+| --- | ------ | ---------------------------------------------------------------------------------- |
+| 1   | `INFO` | pb's structure, `struct pb_handover_info`: pb's information (5.6). Once, the first |
+
+```c
+struct pb_handover_info {
     uint32_t boot_mode;            /* 5.6 */
     uint8_t device_uuid[16];       /* the bytes in the order of the UUID's string */
     uint8_t boot_partition_uuid[16]; /* all zero: none (6) */
@@ -533,22 +566,19 @@ struct pb_fh_handover {
 };
 ```
 
-pb has at most 16 trust anchors (`board.md` 7). A build whose version string doesn't fit doesn't
-compile with this handover (a static assert).
+pb's structure's fields are only appended (section 7), and the structure carries no size or version of
+its own: the entry's `size` is its size. pb has at most 16 trust anchors (`board.md` 7). A build
+whose version string doesn't fit doesn't compile with this handover (a static assert). What a
+next stage needs that isn't pb's information gets a tag of its own.
 
-Its tag is allocated in the specification (requested upstream, before 3.0.0); the non-standard
-range is discouraged there. A tag is allocated by a pull request that adds the entry's layout to
-the specification, so the layout above is settled first. pb's structure isn't in a release before
-its tag is allocated: what is released is fixed (section 7, `system.md` 3), and the tag can't
-change afterwards. The DT variant doesn't wait for it.
-
-**Not yet in the code (F-259)**: the tag isn't allocated. Until it is, `PB_FH_TAG_HANDOVER`
-(`boot/pb_fh.h`) is a number from the specification's non-standard range.
+**Not yet in the code (F-259)**: the code is still Firmware Handoff's (`boot/fh.c`,
+`boot/pb_fh.h`, `CONFIG_BOOT_FH` and `BOOT_FH_REGION_*`): a transfer list with pb's structure
+under a placeholder tag, or the image's DT, and the specification's registers.
 
 ### 5.5 What pb writes into a DT
 
-- `dtb.c` stays: it finds and grows the DT (`boot_dtb_grow()`, the headroom checked as in 4.3; for
-  Firmware Handoff inside the list, 5.4) and writes `/chosen`, from the information the core
+- `dtb.c` stays: it finds and grows the DT (`boot_dtb_grow()`, the headroom checked as in 4.3)
+  and writes `/chosen`, from the information the core
   collected (5.6).
 - Order: the kernel command line from the handover's configuration first, then the board's hook
   (`board.md` 2.7), with the whole tree; then pb's properties, so pb's values always win.
@@ -616,7 +646,7 @@ readable without a table; bit flags in pb's structure, whose fields have a fixed
   there, so that an OS can tell "nothing" from a pb that doesn't report.
 - A receiver ignores strings and bits it doesn't know.
 - When 32 bits run out, a second field (`status2`) is appended to pb's structure, which a
-  receiver finds through `data_size` like any appended field. The string list has no limit.
+  receiver finds through `INFO`'s `size` like any appended field. The string list has no limit.
 
 A boot command mode started keeps today's values (`compatibility.md`):
 
@@ -637,9 +667,9 @@ the normal world at the handover's entry. The board gives: BL32's part, OP-TEE's
 (`tee-raw.bin`), whose load address is its entry, and OP-TEE's `CFG_DTB_MAX_SIZE`
 (`boot/optee.h`).
 
-Only with the image handover (5.2). OP-TEE takes a transfer list on AArch32, but not the normal
-world's entry with it (OP-TEE 4.9.0, `boot_save_args()`): Firmware Handoff (5.4) through OP-TEE
-waits for that, and a board with both is refused when the handover is set up (`-PB_ERR_PARAM`).
+Only with the image handover (5.2). OP-TEE enters the normal world with r0 = 0 (the table),
+where the generic handover has its block (5.4): a board with both is refused when the handover
+is set up (`-PB_ERR_PARAM`).
 
 | Register | At OP-TEE's entry (secure SVC, the arch's handover state, D-028)  | In the normal world |
 | -------- | ----------------------------------------------------------------- | ------------------- |
@@ -692,8 +722,9 @@ Like the wire (D-008, `compatibility.md`):
 - The `/chosen` properties, their encoding and their meaning (5.6, the README's table): only added
   to. The same for the status' strings and bits.
 - `boot activate` and `boot status` as the wire has them (3.4, 3.5).
-- Each handover's and delivery's register convention and entry (5.2 to 5.4, 5.7), and pb's
-  structure (append only) and its tag once allocated.
+- Each handover's and delivery's register convention and entry (5.2 to 5.4, 5.7), and the
+  generic handover's block (5.4): its header, its tags and each entry's layout, entries only
+  appended to.
 - What an image that a released pb booted gets: its parts, entry and arguments under the same board
   configuration.
 
@@ -714,6 +745,6 @@ Like the wire (D-008, `compatibility.md`):
 
 ## 9. Not yet in the code
 
-| Finding | What                                                                         |
-| ------- | ---------------------------------------------------------------------------- |
-| F-259   | Firmware Handoff (5.4): the tag of pb's structure, which isn't allocated yet |
+| Finding | What                                                             |
+| ------- | ---------------------------------------------------------------- |
+| F-259   | The generic handover (5.4): the code is still Firmware Handoff's |

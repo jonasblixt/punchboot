@@ -43,7 +43,8 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-027 | The core owns the security rules                 | Narrowed by D-083 (a key's slot is its index),     |
 |       |                                                  | D-084 (the 8M gets HAB), D-094 (the key hash is    |
 |       |                                                  | the board's, every fuse word checked first)        |
-| D-028 | One handover state; the `simple` boot driver     | Narrowed by D-039 (Firmware Handoff for `simple`)  |
+| D-028 | One handover state; the `simple` boot driver     | Narrowed by D-039 (Firmware Handoff for `simple`), |
+|       |                                                  | D-106 (pb's own generic handover)                  |
 | D-029 | The simple target test bench, also Cortex-A      | In force                                           |
 | D-030 | The platform contract                            | Closed by D-053 to D-056; narrowed by D-079 (the   |
 |       |                                                  | board's memory is its `makefile.mk`'s)             |
@@ -56,9 +57,12 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-036 | Level 1 and the process are reviewed             | In force                                           |
 | D-037 | The documents' folders are the levels            | In force; D-062 removed two documents              |
 | D-038 | The boot flow contract after level 1             | In force                                           |
-| D-039 | The boot flow, the first answers                 | Narrowed by D-048 (the in place header's address)  |
+| D-039 | The boot flow, the first answers                 | Narrowed by D-048 (the in place header's address), |
+|       |                                                  | D-106 (pb's own generic handover, not Firmware     |
+|       |                                                  | Handoff)                                           |
 | D-040 | The boot flow, the second answers                | Narrowed by D-046 (the policy is no Kconfig        |
-|       |                                                  | choice), D-081 (`BOOT_AB_DRIVER` is gone)          |
+|       |                                                  | choice), D-081 (`BOOT_AB_DRIVER` is gone), D-106   |
+|       |                                                  | (pb's structure is an entry; the region's names)   |
 | D-041 | pb's status; the boot flow contract is reviewed  | In force                                           |
 | D-042 | The agent instructions are `AGENTS.md`           | In force                                           |
 | D-043 | pb's status stays, pb's version joins            | In force                                           |
@@ -120,6 +124,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-097 | F-447 doesn't gate 3.0.0                         | In force; changes D-092's list                     |
 | D-098 | The working records leave the repository         | In force                                           |
 | D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
+| D-106 | The generic handover is pb's own                 | In force                                           |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2411,3 +2416,53 @@ over, as before.
   one, 128 s, where a release wrapped it into a short one; `CONFIG_WATCHDOG_TIMEOUT`'s range,
   1 to 127.
 - The 8X is as it was: its SCFW takes milliseconds, and n s is n s there.
+
+## D-106: The generic handover is pb's own, not Firmware Handoff (2026-12-05)
+
+From the review of 3.0.0's open questions (F-259). The six numbers before this one are used on
+the MCX N port's branch, so that a number means the same on both branches.
+
+- **pb's information goes to a next stage in a block of pb's own**: a header and tagged entries,
+  in the board's region, as `boot.md` 5.4 has it. Firmware Handoff carries a structure only under
+  a tag the specification allocates, and pb's own entries aren't likely to be allocated there:
+  they are one project's data. Its non-standard range is for one integrator's own components,
+  and pb has several integrators. Waiting would gate the release on the specification's six
+  maintainers, and every entry added later on them again.
+- **Firmware Handoff leaves 3.0.0, its device tree variant too.** No board in the tree hands over
+  a device tree with it, and the one that uses the generic handover is a Cortex-M, which the
+  specification doesn't cover: pb's register convention there was its own already. A next
+  stage that takes a device tree uses the image handover (`boot.md` 5.2). Firmware Handoff can
+  come back as a handover of its own when a next stage asks for it.
+- **A device tree for every next stage**, which pb would build when the image has none, was
+  considered and not taken: it needs no allocation, but a next stage on an MCU would carry
+  libfdt, or a parser of its own, to read a few fields that a page of C reads from a structure.
+- **The block**: a 16-byte header (the magic "PBHO", the container's version 1, the header's
+  size, the used size, a CRC-32), then entries of a tag, a header size and a data size, each
+  8-byte aligned. Little-endian, no pointers, so a next stage may move it. A receiver skips a
+  tag it doesn't know.
+- **The CRC-32** is zlib's, the one GPT uses. It tells a block that something else wrote over,
+  or garbage, from pb's. It defends against nothing: whoever can write the region can compute it.
+- **One entry, `INFO`, to begin with**: pb's structure as D-040 and D-041 have it, unchanged, its
+  fields only appended. What a next stage needs later gets a tag of its own.
+- **The registers are the same on every arch**: a0 = the block, a1 = the magic, a2 = a3 = 0. A
+  C entry gets both as its first two arguments.
+- **The receiver clears the magic** once it has read the block, where it can write the region:
+  a next stage started without pb (a debugger, a reset that skips pb) then finds no block, not
+  an old one. A recommendation to the next stage; pb writes a new block on every boot it hands
+  over with this handover.
+- **The names**: `CONFIG_BOOT_GENERIC`, `BOOT_GENERIC_REGION_BASE` and `_SIZE`,
+  `BOOT_HANDOVER_GENERIC()` in `boot/generic.h`; the layout, for receivers to copy, in
+  `boot/pb_handover.h`.
+- **An image in place with a device tree** has no handover now (`boot.md` 4.1). In place is new
+  in 3.0.0, so nothing released is refused.
+- `principles.md` 5 no longer names Firmware Handoff. `guides/firmware-handoff.md` stays, a
+  brief for when it comes back.
+
+Why: a standard is leaned on where it carries what pb has to say (`principles.md` 5). Here the
+one standard that fits carries pb's information only under a number pb can't count on getting,
+and the other way, a device tree, costs every small next stage a parser.
+
+Compatibility: the generic handover was never released. Released pb (`armv7m_baremetal`)
+passed nothing, and an image that ignores its registers keeps working. From 3.0.0 the block's
+header, its tags, each entry's layout and the registers are fixed like the wire, entries only
+appended to (`boot.md` 7).

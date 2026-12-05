@@ -23,10 +23,11 @@ compatibility was 1, fail closed 2 and defence in depth 3.
 4. **Keep the boot path short** (D-023). Boot time is critical. What only command mode needs is
    set up in command mode, hooks on the boot path start slow hardware and don't wait for it
    (`board.md` 5).
-5. **Lean on standards where they apply** (2026-11-11). Arm's Firmware Handoff for the generic
-   handover, the Linux boot protocol, TF-A's `bl_params`, the devicetree specification; TF-A's
-   porting guide for the style of the contracts. Where one is inspiration, not a compliance
-   target, the document says so (D-030: TBBR, PSA, FWU).
+5. **Lean on standards where they apply** (2026-11-11). The Linux boot protocol, TF-A's
+   `bl_params`, the devicetree specification; TF-A's porting guide for the style of the
+   contracts. Where one is inspiration, not a compliance target, the document says so (D-030:
+   TBBR, PSA, FWU). Where no standard carries what pb has to say at a cost the next stage can
+   bear, pb's format is its own and the document says why (D-106: the generic handover).
 6. **Cohesion, flexibility, readability, reviewability.** One responsibility per module and a
    written contract per interface (`platform.md`, `board.md`). The core owns the rules, the
    platforms and boards provide facts and hardware (D-027); a board is data (D-026). Contracts are

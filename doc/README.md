@@ -42,7 +42,7 @@ Beside the levels, not normative:
 | `guides/` | `build-and-test.md`     | Building firmware, the dev container, CI, releasing      |
 |           | `testing.md`            | Writing and running the host tests                       |
 |           | `bpak.md`               | The vendored bpak and how to update it                   |
-|           | `firmware-handoff.md`   | A brief on Arm's Firmware Handoff, for `boot.md` 5.4     |
+|           | `firmware-handoff.md`   | A brief on Arm's Firmware Handoff, not used since D-106  |
 |           | `migration-3.0.md`      | What an out-of-tree board, driver or platform changes    |
 |           |                         | from 2.x                                                 |
 |           | `porting.md`            | A new board, driver or platform: the order, and where    |

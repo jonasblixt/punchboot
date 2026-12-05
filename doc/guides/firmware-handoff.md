@@ -1,5 +1,9 @@
 # Firmware Handoff: a brief
 
+pb doesn't use Firmware Handoff since D-106: the generic handover is pb's own (`boot.md` 5.4).
+This brief stays for when Firmware Handoff comes back as a handover of its own. What follows was
+written before that decision.
+
 For the review of `boot.md` 5.4: its items 1 and 2 (closed since, D-039) and Open (6). A guide: it explains and decides
 nothing. From the specification's text, version 2.0, read 2026-11-11 (sources at the end). Where
 it says "the specification doesn't say", that was checked, not assumed.

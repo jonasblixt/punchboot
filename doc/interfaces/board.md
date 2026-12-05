@@ -270,21 +270,22 @@ the partitions. Failure as in 2.3. NULL: nothing.
 The handover and its delivery (`boot.md` 5.1): one of each per board, chosen by the board's data
 and never by the image.
 
-| Member          | Object                         | What the board gives                                    |
-| --------------- | ------------------------------ | ------------------------------------------------------- |
-| `boot_handover` | `BOOT_HANDOVER_IMAGE(&config)` | The image handover (`boot.md` 5.2): the kernel's part,  |
-|                 |                                | the DT's and the ramdisk's, the kernel command line,    |
-|                 |                                | the DT hook, `set_dtb_boot_arg`                         |
-|                 | `BOOT_HANDOVER_FH(&config)`    | Firmware Handoff (`boot.md` 5.4): the entry's part, the |
-|                 |                                | DT's, the kernel command line, the DT hook              |
-| `boot_delivery` | `BOOT_DELIVERY_TFA(&config)`   | Through TF-A (`boot.md` 5.3): BL31's part and BL32's.   |
-|                 |                                | BL33 is the handover's entry. Absent: directly          |
-|                 | `BOOT_DELIVERY_OPTEE(&config)` | Through OP-TEE, ARMv7-A (`boot.md` 5.7): BL32's part    |
-|                 |                                | and the DT's headroom for OP-TEE. With the image        |
-|                 |                                | handover only                                           |
+| Member          | Object                           | What the board gives                                   |
+| --------------- | -------------------------------- | ------------------------------------------------------ |
+| `boot_handover` | `BOOT_HANDOVER_IMAGE(&config)`   | The image handover (`boot.md` 5.2): the kernel's part, |
+|                 |                                  | the DT's and the ramdisk's, the kernel command line,   |
+|                 |                                  | the DT hook, `set_dtb_boot_arg`                        |
+|                 | `BOOT_HANDOVER_GENERIC(&config)` | The generic handover (`boot.md` 5.4): the entry's      |
+|                 |                                  | part                                                   |
+| `boot_delivery` | `BOOT_DELIVERY_TFA(&config)`     | Through TF-A (`boot.md` 5.3): BL31's part and BL32's.  |
+|                 |                                  | BL33 is the handover's entry. Absent: directly         |
+|                 | `BOOT_DELIVERY_OPTEE(&config)`   | Through OP-TEE, ARMv7-A (`boot.md` 5.7): BL32's part   |
+|                 |                                  | and the DT's headroom for OP-TEE. With the image       |
+|                 |                                  | handover only                                          |
 
-- `BOOT_HANDOVER_FH()` replaces `boot_simple` (`boot.md` 5.4, D-039). Its region is an address
-  the build needs, so it is Kconfig's (`BOOT_FH_REGION_BASE` and `_SIZE`), like the board's DRAM.
+- `BOOT_HANDOVER_GENERIC()` replaces `boot_simple` (`boot.md` 5.4, D-039, D-106). Its region is
+  an address the build needs, so it is Kconfig's (`BOOT_GENERIC_REGION_BASE` and `_SIZE`), like
+  the board's DRAM.
 - **The kernel command line** (`bootargs` and `bootargs_verbose` in a handover's configuration,
   D-078) is data, with the DT's part: a command line without one is refused when the handover is
   set up (`-PB_ERR_PARAM`, 3). The handover writes it into `/chosen/bootargs` before the hook,
@@ -352,7 +353,7 @@ static const struct boot_image_region board_image_regions[] = {
 
 - A part lies inside one region, with the room a handover grows it by, and over no other part.
   Nothing else is checked for a part.
-- A region holds nothing of pb's: not `pb`, not `buffers`, not the Firmware Handoff region
+- A region holds nothing of pb's: not `pb`, not `buffers`, not the generic handover's region
   (2.7), not `bl_params`' region where the platform has one (`platform.md` 5.3). Where pb runs
   in DRAM, the region starts where the link ends pb: `BOOT_IMAGE_REGION_AFTER_PB(end)` and
   `BOOT_IMAGE_REGION_AFTER_BUFFERS(end)` start at `_pb_end` and `_buffers_end` and end at
@@ -395,7 +396,8 @@ on the host:
 | `readable_parts`               | Optional. No entry is NULL                                                         |
 | `password_auth`                | Mandatory with `CONFIG_CM_AUTH_PASSWORD`                                           |
 | `image_regions`                | No region is empty or wraps, and each is inside what the arch can address. None    |
-|                                | overlaps `pb`, `buffers`, the Firmware Handoff region or `bl_params`' region (2.9) |
+|                                | overlaps `pb`, `buffers`, the generic handover's region or `bl_params`' region     |
+|                                | (2.9)                                                                              |
 
 `mmap` isn't in the table: `pb_mmu_init()` checks it earlier, in `plat_init()` (2.8).
 
@@ -698,10 +700,11 @@ aren't the board's data (`system.md` 6):
 
 | What                        | Options                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------ |
-| The modules the board names | `BOOT_POLICY_FIXED`, `_CHAIN` or `_AB`; `BOOT_LINUX` or `BOOT_FH`; `BOOT_ATF`; |
+| The modules the board names | `BOOT_POLICY_FIXED`, `_CHAIN` or `_AB`; `BOOT_LINUX` or `BOOT_GENERIC`;        |
+|                             | `BOOT_ATF`;                                                                    |
 |                             | the partition table's driver                                                   |
 | Speculative mode            | `BOOT_AB_SPECULATIVE` (`boot.md` 3.6)                                          |
-| Addresses the build needs   | `BOOT_FH_REGION_BASE` and `_SIZE` (`boot.md` 5.4)                              |
+| Addresses the build needs   | `BOOT_GENERIC_REGION_BASE` and `_SIZE` (`boot.md` 5.4)                         |
 | Command mode                | The USB port (4.1); `CM_ON_SERIAL_DOWNLOAD` (5.1); the authentication methods, |
 |                             | `CM_AUTH_TOKEN` and `CM_AUTH_PASSWORD`                                         |
 | The life cycle              | EOL, off by default (`system.md` 4)                                            |
@@ -731,8 +734,8 @@ changes them only for a new product, never in an update:
   core's default answer is fixed too (F-218: it changed the 8X boards' answer from OK to
   NOT_SUPPORTED).
 - The handover, its delivery and the parts the board names for them (2.7): an image that a
-  released pb booted gets the same entry and arguments (`boot.md` 7). With Firmware Handoff also
-  the transfer list's region (`boot.md` 5.4): the images' memory maps keep it free.
+  released pb booted gets the same entry and arguments (`boot.md` 7). With the generic handover
+  also its region (`boot.md` 5.4): the images' memory maps keep it free.
 - The image data regions (2.9): an image that a released pb loaded still fits. A region is
   made larger or added, never made smaller or removed.
 - The password, where a product uses one: what the secret is derived from (4.4). An

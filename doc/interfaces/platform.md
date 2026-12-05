@@ -587,8 +587,8 @@ the ROM set up) and the board's DRAM (where images are loaded). Their names say 
 | `PB_BUFFERS_BASE`, `_SIZE`            | Board `makefile.mk`,  | The `buffers` region   | Linker                   |
 |                                       | default from the      |                        |                          |
 |                                       | platform's            |                        |                          |
-| `CONFIG_BOOT_FH_REGION_BASE`, `_SIZE` | Board defconfig, with | The transfer list's    | Placement, linker checks |
-|                                       | Firmware Handoff      | region (`boot.md` 5.4) |                          |
+| `CONFIG_BOOT_GENERIC_REGION_BASE`,    | Board defconfig, with | The generic handover's | Placement, linker checks |
+| `_SIZE`                               | the generic handover  | region (`boot.md` 5.4) |                          |
 | The ROM's load windows                | Platform              | Where the ROM may load | Linker checks, `pb` size |
 |                                       |                       | pb                     |                          |
 | `PLAT_*_ADDR_SPACE_SIZE`              | Platform              | The translation tables | xlat_tables              |
@@ -611,7 +611,7 @@ DRAM. A value given on make's command line reaches the linker and C alike.
 - The platform's `link.lds` defines `MEMORY` from these values, with no addresses of its own except
   the SoC's regions (a DRAM controller's save area, a reset stub). It `ASSERT`s that `pb` is in a
   load window, that `buffers` is in memory that works after `plat_init()` (the board's DRAM or the
-  SoC's on-chip RAM), and that they don't overlap. The Firmware Handoff region is checked the
+  SoC's on-chip RAM), and that they don't overlap. The generic handover's region is checked the
   same way, and against both.
 - `src/link.lds` places pb's sections: code, data, rodata, stack, bss and the RAM log in `pb`,
   `.no_init` and the translation tables in `buffers`. It provides `_pb_start/_end` and
@@ -724,12 +724,12 @@ image data region overlaps:
 
 - `pb` or `buffers`. Everything pb links is in one of the two (5.1), so a section added later
   is covered without a change to the check.
-- The Firmware Handoff region, with `CONFIG_BOOT_FH`.
+- The generic handover's region, with `CONFIG_BOOT_GENERIC`.
 - `bl_params`' region, where the platform has one.
 
 Not the platform's to declare:
 
-- **The Firmware Handoff region** is the board's (5.1's table).
+- **The generic handover's region** is the board's (5.1's table).
 - **A partition that is booted in place** is the board's (`board.md` 2.4): the board gives the
   address its device is mapped at. Where the arch has an MMU that range is mapped readable: in
   `plat_mmap[]` when it is a SoC region, in the board's `mmap` (5.2) when it isn't.
