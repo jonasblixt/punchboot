@@ -103,11 +103,6 @@ master_cpu:
     bl main
     b .
 
-__zero_region_start:
-    .word _zero_region_start
-__zero_region_end:
-    .word _zero_region_end
-
 .balign 0x800
 Vector_table_el3:
 curr_el_sp0_sync:

@@ -9,7 +9,6 @@
 
 #include <config.h>
 #include <arch/arch.h>
-#include "armv7a.h"
 
 .global pb_vector_table
 .section .vectors, "ax"
@@ -113,12 +112,6 @@ __zero_region_start:
     .word _zero_region_start
 __zero_region_end:
     .word _zero_region_end
-__sctlr_mmu_clear:
-    .word ~(SCTLR_A_MASK)
-__sctlr_mmu_set:
-    .word (SCTLR_I_MASK)
-hang:
-    b .
 
 undef_exception:
     mov r0, #0
