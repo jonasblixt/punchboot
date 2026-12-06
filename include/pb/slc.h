@@ -24,7 +24,7 @@ enum slc {
     SLC_END,
 };
 
-/** A fuse word the configuration sets: a word of the key hash (the SRK hash,
+/** A fuse word the configuration sets: a word of the ROTPK hash (the SRK hash,
  *  <P>_FUSE_SRK(n)), the boot device (D-094) */
 struct slc_fuse {
     uint32_t index; /*!< The platform's fuse index, e.g. IMX6UL_FUSE() */
@@ -45,7 +45,7 @@ struct slc_ops {
 
 /**
  * Set up the life cycle: the platform's operations and the board's
- * configuration fuses (board.slc_fuses), the key hash among them: they are
+ * configuration fuses (board.slc_fuses), the ROTPK hash among them: they are
  * the configuration (D-094). slc_set_configuration() reads every one of
  * 'fuses', and refuses with nothing written when a word has a bit its value
  * lacks; then it sets the bits that aren't set yet.

@@ -137,7 +137,7 @@ int slc_set_configuration(void)
     if (NO_FUSE_WRITES)
         return no_fuse_writes();
 
-    /* The board's fuses are the configuration, the key hash among them */
+    /* The board's fuses are the configuration, the ROTPK hash among them */
     if (!ops || !fuses_length)
         return -PB_ERR_NOT_SUPPORTED;
 

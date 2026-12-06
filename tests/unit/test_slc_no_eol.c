@@ -33,7 +33,7 @@ static slc_t fake_read_status(void)
     return slc_state;
 }
 
-/* The configuration: a word of the key hash, which the state is read from */
+/* The configuration: a word of the ROTPK hash, which the state is read from */
 static int fake_fuse_read(uint32_t index, uint32_t *value)
 {
     (void)index;

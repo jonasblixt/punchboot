@@ -255,7 +255,7 @@ static int fake_fuse_read(uint32_t index, uint32_t *value)
     return PB_OK;
 }
 
-/* Fuse 0 is a word of the key hash: as on the i.MX, the device is in
+/* Fuse 0 is a word of the ROTPK hash: as on the i.MX, the device is in
  * CONFIGURATION once it is fused */
 static int fake_fuse_write(uint32_t index, uint32_t value)
 {
