@@ -334,6 +334,57 @@ static void test_tuning_gap(void **state)
     assert_bench_clean();
 }
 
+/* Two runs a tap apart in width, as on the imx8qxmek at 198 MHz (taps 0-34
+ * and 38-73): the first, so the tap is the same on every boot (F-471) */
+static void test_tuning_two_runs(void **state)
+{
+    (void)state;
+
+    hal_model_set_window(0, 73);
+    hal_model_set_gap(35, 37);
+    assert_int_equal(init(), PB_OK);
+    assert_int_equal(hal_model_tap(), 17);
+    assert_bench_clean();
+}
+
+/* The imx8qxmek at 166 MHz (taps 0-34 and 38-79): the later run is wider,
+ * not by half, and the first is kept. Tap 58 failed there (F-471) */
+static void test_tuning_later_run_wider(void **state)
+{
+    (void)state;
+
+    hal_model_set_window(0, 79);
+    hal_model_set_gap(35, 37);
+    assert_int_equal(init(), PB_OK);
+    assert_int_equal(hal_model_tap(), 17);
+    assert_bench_clean();
+}
+
+/* The first run is cut off at tap 0, as on the imx8mpevk (taps 0-13, then
+ * 16-77): the later one is more than half again as wide and wins */
+static void test_tuning_first_run_cut_off(void **state)
+{
+    (void)state;
+
+    hal_model_set_window(0, 77);
+    hal_model_set_gap(14, 15);
+    assert_int_equal(init(), PB_OK);
+    assert_int_equal(hal_model_tap(), 46);
+    assert_bench_clean();
+}
+
+/* A first run narrower than a marginal board's gives way to any wider one */
+static void test_tuning_first_run_marginal(void **state)
+{
+    (void)state;
+
+    hal_model_set_window(0, 15);
+    hal_model_set_gap(6, 7);
+    assert_int_equal(init(), PB_OK);
+    assert_int_equal(hal_model_tap(), 11);
+    assert_bench_clean();
+}
+
 /* A window up to the last tap */
 static void test_tuning_window_at_end(void **state)
 {
@@ -1059,6 +1110,10 @@ int main(void)
         cmocka_unit_test_setup_teardown(test_tuning, setup, teardown),
         cmocka_unit_test_setup_teardown(test_tuning_narrow, setup, teardown),
         cmocka_unit_test_setup_teardown(test_tuning_gap, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_tuning_two_runs, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_tuning_later_run_wider, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_tuning_first_run_cut_off, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_tuning_first_run_marginal, setup, teardown),
         cmocka_unit_test_setup_teardown(test_tuning_window_at_end, setup, teardown),
         cmocka_unit_test_setup_teardown(test_tuning_fails, setup, teardown),
         cmocka_unit_test_setup_teardown(test_hs400_enhanced_strobe, setup, teardown),

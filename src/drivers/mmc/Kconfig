@@ -23,8 +23,9 @@ config MMC_CORE_HS200_TUNE
     depends on MMC_CORE
     help
         Pick the delay tap in HS200 with CMD21 tuning blocks instead of
-        using the board's: every tap is tried and the middle of the widest
-        working window is used. One CMD21 per tap, about 2 ms for 128 taps
+        using the board's: every tap is tried and the middle of the first
+        working window is used, or of a later one that is at least half
+        again as wide. One CMD21 per tap, about 2 ms for 128 taps
         at 200 MHz. If no tap works the card runs in high speed (52 MHz)
         with the board's tap, so a marginal board still boots.
 

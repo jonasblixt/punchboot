@@ -384,8 +384,25 @@ static bool tune_tap_ok(struct mmc_device *dev, unsigned int tap)
 }
 
 /*
+ * Whether a run of taps that work replaces the best one before it. The taps
+ * that fail come back once a clock period (every 38 taps on the imx8qxmek
+ * at 198 MHz, every 64 on the imx8mpevk), so a sweep finds several runs,
+ * and two of them may differ by a tap from one boot to the next. The first
+ * run is kept, so that the tap is the same on every boot, unless a later
+ * one is at least half again as wide: the first is then a run cut off at
+ * tap 0 (taps 0-13 on the imx8mpevk, before 16-77). A run narrower than
+ * TUNE_MIN_WINDOW gives way to any wider one (F-471).
+ */
+static bool tune_run_wins(int width, int best_width)
+{
+    if (best_width < TUNE_MIN_WINDOW)
+        return width > best_width;
+    return 2 * width >= 3 * best_width;
+}
+
+/*
  * Tries every delay tap with a tuning block (CMD21, JESD84-B51 6.6.5.1) and
- * uses the middle of the widest run that works, the most margin for drift.
+ * uses the middle of the first wide run that works (tune_run_wins()).
  * A CMD21 takes about 15 us at 200 MHz, so 128 taps are about 2 ms; a
  * coarse sweep misses the narrow failing gaps (two taps on the imx8mpevk).
  * Returns -PB_ERR_NOT_FOUND if no tap works.
@@ -409,7 +426,7 @@ static int hs200_tune(struct mmc_device *dev)
         if (run_lo >= 0 && (!ok || t + 1 == taps)) {
             int run_hi = ok ? (int)t : (int)t - 1;
 
-            if (best_lo < 0 || run_hi - run_lo > best_hi - best_lo) {
+            if (best_lo < 0 || tune_run_wins(run_hi - run_lo + 1, best_hi - best_lo + 1)) {
                 best_lo = run_lo;
                 best_hi = run_hi;
             }
