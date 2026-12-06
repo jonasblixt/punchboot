@@ -58,7 +58,7 @@ boot verified it.
 
 A driver registers its devices in its `init` (`drivers.md` 2.1), which the board's `init()`
 calls (`board.md` 2.3): `bio_allocate()` with the block range, the block size, the UUID and a
-description, then the callbacks and the flags.
+description, then the callbacks (`bio_set_ios()`, `bio_set_ios_erase()`) and the flags.
 
 - **The UUID is the board's** and fixed for the product (`board.md` 8). A driver takes it from
   its configuration and invents none.
@@ -120,9 +120,9 @@ is on the wire (section 6).
 
 ### 2.5 The driver's own
 
-Eight driver flags (`bio_set_hal_flags()`) and one private value (`bio_set_private()`) per
-device, for the driver to tell its devices apart. Partitions inherit both. Nobody else reads
-them.
+Eight driver flags (`bio_set_hal_flags()`, `bio_get_hal_flags()`) and one private value
+(`bio_set_private()`) per device, for the driver to tell its devices apart. Partitions inherit
+both. Nobody else reads them.
 
 ### 2.6 Finding a device
 
@@ -256,7 +256,8 @@ Return   : int, PB_OK or -PB_ERR_*
 
 Tells the driver that a complete write of the device ended without an error. Command mode
 calls it when a host finalizes a stream that wrote something and no write failed
-(`command-mode.md` 5.4). A device without the callback answers PB_OK.
+(`command-mode.md` 5.4). A device without the callback (`bio_set_write_done_cb()`) answers
+PB_OK.
 
 It is for a medium where what was written must be made the one that is used: an eMMC's boot
 partition, which becomes the one the ROM boots from. The switch is made only here, after the
@@ -275,8 +276,8 @@ Return   : int, PB_OK or -PB_ERR_*
 
 Writes the board's layout of that variant to the device (`board.md` 2.4,
 `command-mode.md` 5.3). The new table is in effect after the reset (section 4). The callback
-is the partition table's, set on the device the table is on. Without one:
-`-PB_ERR_NOT_SUPPORTED`.
+is the partition table's, set on the device the table is on
+(`bio_set_install_partition_cb()`). Without one: `-PB_ERR_NOT_SUPPORTED`.
 
 ## 4. Partition tables
 

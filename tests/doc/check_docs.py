@@ -77,18 +77,7 @@ POINTER_RE = re.compile(r"\(\*(\w+)\)\s*\(")
 # What a header declares and its contract doesn't name: the one list of exceptions
 # per document. A name leaves it when the contract names it. One that the contract
 # names, or that the header no longer declares, is a problem.
-UNNAMED = {
-    # F-310. bio.md describes them and doesn't name them: "then the callbacks"
-    # (2.1), the driver flags (2.5), "a device without the callback" (3.4), "the
-    # callback is the partition table's" (3.5).
-    "bio.md": {
-        "bio_get_hal_flags",
-        "bio_set_install_partition_cb",
-        "bio_set_ios",
-        "bio_set_ios_erase",
-        "bio_set_write_done_cb",
-    },
-}
+UNNAMED: dict[str, set[str]] = {}
 
 
 @dataclasses.dataclass
