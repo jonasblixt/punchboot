@@ -407,7 +407,7 @@ The watchdog covers command mode's commands (`system.md` 5.4).
   it came. The longest time without a kick is one unit's erase, and the answer comes after
   that time plus one unit at most. **Not yet in the code (F-476).**
 - **A write to a medium that is erased** erases the chunk's blocks first (`bio.md` 3.2): a
-  chunk there is its erase and its write. **Not yet in the code (F-475).**
+  chunk there is its erase and its write.
 - While a command runs, no other task runs (`board.md` 4.5).
 
 **A host that stops in the middle of an exchange** (D-058). Without a timeout the device
@@ -585,8 +585,7 @@ host can send one while the other is written.
 - **A write is the buffer's bytes**, whatever filled it. The host fills it first.
 - **A write needs no erase before it** (D-107): on a medium that is erased the device erases
   the blocks a write covers, then writes them (`bio.md` 3.2). A host that erases first, as
-  the users of released hosts did, gets the same bytes written. **Not yet in the code
-  (F-475).**
+  the users of released hosts did, gets the same bytes written.
 - **A write that fails** marks the stream failed and leaves what it wrote. Writing a partition
   isn't atomic, and nothing is verified when it is written: what a partition holds is input
   to the boot, which verifies it (`security.md` 3).
@@ -844,6 +843,5 @@ For a change to command mode, a new command or a new method:
 
 | Finding | What                                                                                 |
 | ------- | ------------------------------------------------------------------------------------ |
-| F-475   | A write erases what it writes (4.6, 5.4)                                             |
 | F-476   | `PART_ERASE_BLOCKS`, and `PART_ERASE` retired (4.6, 5.3, 5.8)                        |
 | F-226   | The host uses the caps' timeouts (4.6)                                               |

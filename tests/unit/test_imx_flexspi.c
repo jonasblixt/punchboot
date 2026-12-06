@@ -100,6 +100,7 @@ static struct {
     bool wel;
     unsigned int busy; /* Status reads that still see WIP */
     unsigned int busy_after; /* busy after a program or an erase */
+    unsigned int busy_after_program; /* busy after a program, when it isn't 0 */
     bool stuck_busy;
     int fail_seq; /* A sequence that ends in IPCMDERR, -1 for none */
 
@@ -191,7 +192,7 @@ static void program(void)
 
     nor.programs++;
     nor.wel = false;
-    nor.busy = nor.busy_after;
+    nor.busy = nor.busy_after_program ? nor.busy_after_program : nor.busy_after;
 }
 
 static void erase(size_t size)
@@ -523,10 +524,19 @@ static void test_flash_stays_busy(void **state)
 {
     (void)state;
 
-    assert_int_equal(bio_erase(dev, 0, 1), PB_OK);
-    nor.busy_after = 1000000000;
+    /* After a program: the write's erase ends, its first page doesn't */
+    nor.busy_after_program = 1000000000;
     fill(out, BLOCK, 2);
     assert_int_equal(bio_write(dev, 0, BLOCK, out), -PB_ERR_TIMEOUT);
+    assert_int_equal(nor.erases, 1);
+    assert_int_equal(nor.programs, 1);
+    nor.busy = 0;
+    nor.busy_after_program = 0;
+
+    /* After the erase a write starts with (bio.md 3.3): nothing is written */
+    nor.busy_after = 1000000000;
+    assert_int_equal(bio_write(dev, 1, BLOCK, out), -PB_ERR_TIMEOUT);
+    assert_int_equal(nor.erases, 2);
     assert_int_equal(nor.programs, 1);
     nor.busy = 0;
 }

@@ -320,6 +320,60 @@ int bio_read(bio_dev_t dev, lba_t lba, size_t length, void *buf)
     return PB_OK;
 }
 
+/* One erase unit of the medium, by the driver: 'lba' is the parent's and
+ * 'count' isn't 0. A driver that erased nothing, or more than it was asked
+ * for, would make its caller's loop endless or its count wrong (bio.md 3.6) */
+static int erase_unit(bio_dev_t dev, lba_t lba, size_t count, size_t *erased)
+{
+    int rc;
+
+    *erased = 0;
+    rc = bio_pool[dev].erase(dev, lba, count, erased);
+
+    if (rc != PB_OK) {
+        *erased = 0;
+        return rc;
+    }
+
+    if (*erased == 0 || *erased > count) {
+        LOG_ERR("The driver erased %zu of %zu blocks at lba=%u", *erased, count, lba);
+        *erased = 0;
+        return -PB_ERR_IO;
+    }
+
+    return PB_OK;
+}
+
+/* The flag is the medium's (bio.md 2.4): a partition has it when the device
+ * it is on has, whatever was set on the partition since */
+static bool erase_before_write(bio_dev_t dev)
+{
+    for (unsigned int depth = 0; dev >= 0 && depth < CONFIG_BIO_MAX_DEVS; depth++) {
+        if (bio_pool[dev].flags & BIO_FLAG_ERASE_BEFORE_WRITE)
+            return true;
+        dev = bio_pool[dev].parent;
+    }
+
+    return false;
+}
+
+/* 'count' blocks from the parent's 'lba', unit after unit */
+static int erase_blocks(bio_dev_t dev, lba_t lba, size_t count)
+{
+    while (count > 0) {
+        size_t erased;
+        int rc = erase_unit(dev, lba, count, &erased);
+
+        if (rc != PB_OK)
+            return rc;
+
+        lba += (lba_t)erased;
+        count -= erased;
+    }
+
+    return PB_OK;
+}
+
 int bio_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
 {
     int rc;
@@ -347,6 +401,15 @@ int bio_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
     size_t whole = length - tail;
     lba_t first = d->first_lba + lba;
 
+    /* A medium that only clears bits when it is written: the blocks the
+     * write covers are erased first, the last one whole (bio.md 3.3). A
+     * device with the flag and no erase is written as it is */
+    if (erase_before_write(dev) && d->erase != NULL) {
+        rc = erase_blocks(dev, first, whole / d->block_sz + (tail > 0 ? 1 : 0));
+        if (rc != PB_OK)
+            return rc;
+    }
+
     if (whole > 0) {
         rc = d->write(dev, first, whole, buf);
         if (rc != PB_OK)
@@ -366,7 +429,9 @@ int bio_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf)
     return PB_OK;
 }
 
-int bio_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+/* What bio_erase() and bio_erase_unit() check before the driver is called
+ * (bio.md 3.3). PB_OK with a count of 0: there is nothing to erase */
+static int check_erase(bio_dev_t dev, lba_t first_lba, size_t count)
 {
     int rc;
 
@@ -387,7 +452,33 @@ int bio_erase(bio_dev_t dev, lba_t first_lba, size_t count)
         return -PB_ERR_STATE;
     }
 
-    return bio_pool[dev].erase(dev, bio_pool[dev].first_lba + first_lba, count);
+    return PB_OK;
+}
+
+int bio_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+{
+    int rc;
+
+    rc = check_erase(dev, first_lba, count);
+    if (rc != PB_OK || count == 0)
+        return rc;
+
+    return erase_blocks(dev, bio_pool[dev].first_lba + first_lba, count);
+}
+
+int bio_erase_unit(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased)
+{
+    int rc;
+
+    if (erased == NULL)
+        return -PB_ERR_PARAM;
+    *erased = 0;
+
+    rc = check_erase(dev, first_lba, count);
+    if (rc != PB_OK || count == 0)
+        return rc;
+
+    return erase_unit(dev, bio_pool[dev].first_lba + first_lba, count, erased);
 }
 
 int bio_get_hal_flags(bio_dev_t dev)

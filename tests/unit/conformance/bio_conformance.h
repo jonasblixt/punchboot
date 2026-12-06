@@ -15,8 +15,8 @@
  * device of at least BIO_CONFORMANCE_MIN_BYTES whose content may be
  * overwritten, and the other bio_conformance_* to what that device has, and
  * lists the tests with BIO_CONFORMANCE_TESTS(). The tests reach the medium
- * through bio only. On a device with BIO_FLAG_ERASE_BEFORE_WRITE they erase
- * before they write, as every user does today (bio.md 3.3).
+ * through bio only, and never erase before they write: on a device with
+ * BIO_FLAG_ERASE_BEFORE_WRITE the write does (bio.md 3.2, 3.3).
  */
 
 #ifndef TESTS_UNIT_CONFORMANCE_BIO_CONFORMANCE_H
@@ -56,6 +56,7 @@ extern const struct bio_conformance_fault *bio_conformance_fault;
 void bio_3_1_a_read_that_isnt_whole_blocks_is_trimmed(void **state);
 void bio_3_1_a_read_that_fails(void **state);
 void bio_3_2_a_write_that_isnt_whole_blocks_is_padded_with_zeros(void **state);
+void bio_3_2_a_write_stores_its_bytes_over_what_was_there(void **state);
 void bio_3_2_a_write_that_fails_half_way(void **state);
 void bio_3_3_an_erase_erases_exactly_the_blocks(void **state);
 void bio_3_3_an_erase_of_0_blocks_or_outside_the_device(void **state);
@@ -70,6 +71,8 @@ void bio_3_any_length_in_one_call(void **state);
         cmocka_unit_test_setup_teardown(bio_3_1_a_read_that_fails, setup, teardown),           \
         cmocka_unit_test_setup_teardown(                                                       \
             bio_3_2_a_write_that_isnt_whole_blocks_is_padded_with_zeros, setup, teardown),     \
+        cmocka_unit_test_setup_teardown(                                                       \
+            bio_3_2_a_write_stores_its_bytes_over_what_was_there, setup, teardown),            \
         cmocka_unit_test_setup_teardown(bio_3_2_a_write_that_fails_half_way, setup, teardown), \
         cmocka_unit_test_setup_teardown(                                                       \
             bio_3_3_an_erase_erases_exactly_the_blocks, setup, teardown),                      \

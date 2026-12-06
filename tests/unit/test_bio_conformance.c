@@ -10,7 +10,8 @@
  * byte and with 4 KiB blocks and through a partition, and the host
  * platform's disk file and its memory mapped flash.
  *
- * None of them has an erase. A write that fails half way: the RAM disk's
+ * Only the flash has an erase, and it is a medium that is erased: a write
+ * erases what it writes (bio.md 3.3). A write that fails half way: the RAM disk's
  * fault injection, and for the host's files a file size limit
  * (RLIMIT_FSIZE) at the block where the medium is to fail, which cuts a
  * pwrite() short or refuses it.
@@ -116,12 +117,14 @@ static const struct bio_conformance_fault file_fault = {
     .end = file_fault_end,
 };
 
-/* What the devices here have: no erase, no write_done */
-static void conformance_device(bio_dev_t dev, const struct bio_conformance_fault *fault)
+/* What the devices here have: no write_done, and an erase on the flash only */
+static void conformance_device(bio_dev_t dev,
+                               bool erases,
+                               const struct bio_conformance_fault *fault)
 {
     assert_true(dev >= 0);
     bio_conformance_dev = dev;
-    bio_conformance_erases = false;
+    bio_conformance_erases = erases;
     bio_conformance_fault = fault;
 }
 
@@ -130,7 +133,7 @@ static int setup_ramdisk(size_t block_size)
     disk = ramdisk_new_block_size(DISK_BYTES / block_size, block_size);
     assert_non_null(disk);
     bio_reset();
-    conformance_device(ramdisk_attach(disk, UU_DISK), &ramdisk_fault);
+    conformance_device(ramdisk_attach(disk, UU_DISK), false, &ramdisk_fault);
     return 0;
 }
 
@@ -157,6 +160,7 @@ static int setup_ramdisk_partition(void **state)
     dev = bio_conformance_dev;
     conformance_device(
         bio_allocate_parent(dev, PART_FIRST, part_last, RAMDISK_BLOCK_SIZE, UU_PART, "Part"),
+        false,
         &ramdisk_fault);
     return 0;
 }
@@ -189,7 +193,8 @@ static int setup_host_disk(void **state)
 
     assert_int_equal(temp_file(disk_path, sizeof(disk_path)), 0);
     bio_reset();
-    conformance_device(host_disk_init(disk_path, DISK_BYTES, UU_DISK, "Host disk"), &file_fault);
+    conformance_device(
+        host_disk_init(disk_path, DISK_BYTES, UU_DISK, "Host disk"), false, &file_fault);
     return 0;
 }
 
@@ -263,7 +268,7 @@ static int setup_host_nor(void **state)
     (void)state;
 
     bio_reset();
-    conformance_device(host_nor_init(UU_DISK, "Host NOR"), &file_fault);
+    conformance_device(host_nor_init(UU_DISK, "Host NOR"), true, &file_fault);
     return 0;
 }
 

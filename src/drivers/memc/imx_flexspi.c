@@ -492,13 +492,19 @@ imx_flexspi_erase_cmd(const struct flexspi_nor_config *cfg_nor, uint32_t addr, s
     return NULL;
 }
 
-static int imx_flexspi_erase_part(bio_dev_t dev, lba_t first_lba, size_t count)
+/*
+ * A driver's erase (bio.md 3.6): one erase unit, the largest that starts at
+ * first_lba and that count blocks cover whole. The longest it takes is the
+ * unit's erase_time_ms, the board's (imx_flexspi.h).
+ */
+static int imx_flexspi_erase_unit(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased)
 {
     int rc;
     struct flexspi_nor_config *cfg_nor = (struct flexspi_nor_config *)bio_get_private(dev);
     const struct flexspi_nor_erase_cmds *cmd;
-    uint32_t addr = (uint32_t)first_lba * bio_block_size(dev);
-    size_t bytes_to_erase = count * bio_block_size(dev);
+    size_t block_size = (size_t)bio_block_size(dev);
+    uint32_t addr = (uint32_t)first_lba * block_size;
+    size_t bytes_to_erase = count * block_size;
     size_t smallest = 0;
 
     for (unsigned int i = 0; i < ARRAY_SIZE(cfg_nor->erase_cmds); i++) {
@@ -519,44 +525,44 @@ static int imx_flexspi_erase_part(bio_dev_t dev, lba_t first_lba, size_t count)
         return -PB_ERR_PARAM;
     }
 
+    cmd = imx_flexspi_erase_cmd(cfg_nor, addr, bytes_to_erase);
+
+    if (cmd == NULL) {
+        LOG_ERR("No erase unit at 0x%08x", addr);
+        return -PB_ERR_PARAM;
+    }
+
     /* A flash still busy ignores the write enable: bounded as a read's */
     rc = imx_flexspi_busy_wait(cfg_nor, 100, cfg_nor->erase_cmds[0].erase_time_ms);
 
     if (rc != PB_OK)
         return rc;
 
-    while (bytes_to_erase) {
-        cmd = imx_flexspi_erase_cmd(cfg_nor, addr, bytes_to_erase);
+    LOG_DBG("Erasing addr=0x%08x, block_sz=%zu, lut_id=%u", addr, cmd->block_size, cmd->lut_id);
 
-        if (cmd == NULL) {
-            LOG_ERR("No erase unit at 0x%08x", addr);
-            return -PB_ERR_PARAM;
-        }
+    /* Write enable */
+    rc = imx_flexspi_xfer(cfg_nor->port, cfg_nor->lut_id_wr_enable, 0, FLEXSPI_COMMAND, NULL, 0);
 
-        LOG_DBG("Erasing addr=0x%08x, block_sz=%zu, lut_id=%u", addr, cmd->block_size, cmd->lut_id);
+    if (rc != 0)
+        return rc;
 
-        /* Write enable */
-        rc =
-            imx_flexspi_xfer(cfg_nor->port, cfg_nor->lut_id_wr_enable, 0, FLEXSPI_COMMAND, NULL, 0);
+    rc = imx_flexspi_xfer(cfg_nor->port, cmd->lut_id, addr, FLEXSPI_COMMAND, NULL, 0);
 
-        if (rc != 0)
-            return rc;
+    if (rc != 0)
+        return rc;
 
-        rc = imx_flexspi_xfer(cfg_nor->port, cmd->lut_id, addr, FLEXSPI_COMMAND, NULL, 0);
+    rc = imx_flexspi_busy_wait(cfg_nor, cmd->erase_time_ms, cmd->erase_time_ms);
 
-        if (rc != 0)
-            return rc;
+    if (rc != 0)
+        return rc;
 
-        rc = imx_flexspi_busy_wait(cfg_nor, cmd->erase_time_ms, cmd->erase_time_ms);
+    rc = imx_flexspi_xfer(cfg_nor->port, cfg_nor->lut_id_wr_disable, 0, FLEXSPI_COMMAND, NULL, 0);
 
-        if (rc != 0)
-            return rc;
+    if (rc != 0)
+        return rc;
 
-        addr += cmd->block_size;
-        bytes_to_erase -= cmd->block_size;
-    }
-
-    return imx_flexspi_xfer(cfg_nor->port, cfg_nor->lut_id_wr_disable, 0, FLEXSPI_COMMAND, NULL, 0);
+    *erased = cmd->block_size / block_size;
+    return PB_OK;
 }
 
 static int imx_flexspi_config_lut(void)
@@ -640,7 +646,7 @@ static int imx_flexspi_mem_probe(const struct flexspi_nor_config *nor_config)
     if (rc != 0)
         return rc;
 
-    rc = bio_set_ios_erase(d, imx_flexspi_erase_part);
+    rc = bio_set_ios_erase(d, imx_flexspi_erase_unit);
 
     if (rc != 0)
         return rc;

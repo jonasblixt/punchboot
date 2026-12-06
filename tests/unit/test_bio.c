@@ -520,13 +520,34 @@ static int erase_calls;
 static lba_t erase_lba;
 static size_t erase_count;
 
-static int fake_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+/* What the fake driver erases in a call: all it is asked for, or
+ * erase_unit blocks at most. erase_says is what it answers instead, to play
+ * a driver that counts wrong */
+static size_t erase_unit;
+static size_t erase_says;
+static bool erase_says_set;
+static int erase_rc;
+
+static int fake_erase(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased)
 {
     (void)dev;
     erase_calls++;
     erase_lba = first_lba;
     erase_count = count;
+    if (erase_rc != PB_OK)
+        return erase_rc;
+    *erased = (erase_unit != 0 && erase_unit < count) ? erase_unit : count;
+    if (erase_says_set)
+        *erased = erase_says;
     return PB_OK;
+}
+
+static void fake_erase_reset(void)
+{
+    erase_calls = 0;
+    erase_unit = 0;
+    erase_says_set = false;
+    erase_rc = PB_OK;
 }
 
 /* F-055: the LBA is relative to the partition, like read and write, and the
@@ -536,7 +557,7 @@ static void test_erase_calls_the_driver(void **state)
     struct fixture *f = *state;
     lba_t last = PART_LAST - PART_FIRST;
 
-    erase_calls = 0;
+    fake_erase_reset();
     assert_int_equal(bio_set_ios_erase(f->part, fake_erase), PB_OK);
     assert_int_equal(bio_erase(f->part, 3, 7), PB_OK);
     assert_int_equal(erase_calls, 1);
@@ -554,6 +575,181 @@ static void test_erase_calls_the_driver(void **state)
     /* Nothing to erase */
     assert_int_equal(bio_erase(f->part, 0, 0), PB_OK);
     assert_int_equal(erase_calls, 2);
+}
+
+/* bio.md 3.3, 3.6: a driver erases one erase unit a call. bio_erase() asks
+ * until all the blocks are erased, each time from the next block */
+static void test_erase_asks_unit_after_unit(void **state)
+{
+    struct fixture *f = *state;
+
+    fake_erase_reset();
+    erase_unit = 2;
+    assert_int_equal(bio_set_ios_erase(f->part, fake_erase), PB_OK);
+    assert_int_equal(bio_erase(f->part, 3, 7), PB_OK);
+    assert_int_equal(erase_calls, 4); /* 2, 2, 2 and 1 */
+    assert_int_equal(erase_lba, PART_FIRST + 9);
+    assert_int_equal(erase_count, 1);
+
+    /* An error stops it */
+    fake_erase_reset();
+    erase_rc = -PB_ERR_TIMEOUT;
+    assert_int_equal(bio_erase(f->part, 3, 7), -PB_ERR_TIMEOUT);
+    assert_int_equal(erase_calls, 1);
+
+    /* A driver that says it erased nothing, or more than it was asked for,
+     * is an error: the loop ends, and no count is wrong */
+    fake_erase_reset();
+    erase_says_set = true;
+    erase_says = 0;
+    assert_int_equal(bio_erase(f->part, 3, 7), -PB_ERR_IO);
+    assert_int_equal(erase_calls, 1);
+    erase_says = 8;
+    assert_int_equal(bio_erase(f->part, 3, 7), -PB_ERR_IO);
+    assert_int_equal(erase_calls, 2);
+}
+
+/* bio.md 3.6: bio_erase_unit() is one call of the driver, and says how many
+ * blocks it erased */
+static void test_erase_unit(void **state)
+{
+    struct fixture *f = *state;
+    lba_t last = PART_LAST - PART_FIRST;
+    size_t erased = 99;
+
+    /* No erase: NOT_SUPPORTED, also for no blocks */
+    assert_int_equal(bio_erase_unit(f->part, 0, 1, &erased), -PB_ERR_NOT_SUPPORTED);
+    assert_int_equal(erased, 0);
+    assert_int_equal(bio_erase_unit(f->part, 0, 0, &erased), -PB_ERR_NOT_SUPPORTED);
+
+    fake_erase_reset();
+    erase_unit = 4;
+    assert_int_equal(bio_set_ios_erase(f->part, fake_erase), PB_OK);
+    assert_int_equal(bio_erase_unit(f->part, 3, 7, &erased), PB_OK);
+    assert_int_equal(erased, 4);
+    assert_int_equal(erase_calls, 1);
+    assert_int_equal(erase_lba, PART_FIRST + 3);
+    assert_int_equal(erase_count, 7);
+
+    assert_int_equal(bio_erase_unit(f->part, 7, 3, &erased), PB_OK);
+    assert_int_equal(erased, 3);
+    assert_int_equal(erase_calls, 2);
+
+    /* Nothing to erase, and nowhere to say how many */
+    erased = 99;
+    assert_int_equal(bio_erase_unit(f->part, 0, 0, &erased), PB_OK);
+    assert_int_equal(erased, 0);
+    assert_int_equal(bio_erase_unit(f->part, 0, 1, NULL), -PB_ERR_PARAM);
+    assert_int_equal(erase_calls, 2);
+
+    /* The range is the partition's, as bio_erase()'s */
+    erased = 99;
+    assert_int_equal(bio_erase_unit(f->part, last, 2, &erased), -PB_ERR_PARAM);
+    assert_int_equal(erased, 0);
+    assert_int_equal(bio_erase_unit(f->part, last + 1, 1, &erased), -PB_ERR_PARAM);
+    assert_int_equal(bio_erase_unit(f->part, 0, SIZE_MAX, &erased), -PB_ERR_PARAM);
+    assert_int_equal(bio_erase_unit(-1, 0, 1, &erased), -PB_ERR_PARAM);
+    assert_int_equal(erase_calls, 2);
+
+    /* The driver's error, and a driver that counts wrong */
+    erase_rc = -PB_ERR_IO;
+    erased = 99;
+    assert_int_equal(bio_erase_unit(f->part, 0, 4, &erased), -PB_ERR_IO);
+    assert_int_equal(erased, 0);
+    erase_rc = PB_OK;
+    erase_says_set = true;
+    erase_says = 0;
+    assert_int_equal(bio_erase_unit(f->part, 0, 4, &erased), -PB_ERR_IO);
+    erase_says = 5;
+    erased = 99;
+    assert_int_equal(bio_erase_unit(f->part, 0, 4, &erased), -PB_ERR_IO);
+    assert_int_equal(erased, 0);
+}
+
+/* A medium that only clears bits when it is written, on the RAM disk: the
+ * erase sets a block's bits, and what the test writes is anded in by hand */
+static struct ramdisk *nor_disk;
+static unsigned int nor_writes_at_erase;
+
+static int nor_erase(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased)
+{
+    int rc = fake_erase(dev, first_lba, count, erased);
+
+    if (rc != PB_OK)
+        return rc;
+
+    nor_writes_at_erase = nor_disk->writes;
+    memset(ramdisk_block(nor_disk, first_lba), 0xff, *erased * RAMDISK_BLOCK_SIZE);
+    return PB_OK;
+}
+
+/* bio.md 3.2, 3.3 (D-107): on a device with BIO_FLAG_ERASE_BEFORE_WRITE a
+ * write erases the blocks it covers, the last one whole, and then writes */
+static void test_write_erases_what_it_writes(void **state)
+{
+    struct fixture *f = *state;
+    bio_dev_t disk = bio_get_part_by_uu(UU_DISK);
+    unsigned int writes;
+
+    nor_disk = f->disk;
+    fake_erase_reset();
+
+    /* Without the flag nothing is erased, with an erase or without one */
+    assert_int_equal(bio_set_ios_erase(f->part, nor_erase), PB_OK);
+    assert_int_equal(bio_write(f->part, 0, RAMDISK_BLOCK_SIZE, f->buf), PB_OK);
+    assert_int_equal(erase_calls, 0);
+
+    /* With it: two blocks and a part of a third are three blocks erased,
+     * before the first of them is written */
+    assert_int_equal(bio_clear_set_flags(f->part, 0, BIO_FLAG_ERASE_BEFORE_WRITE), PB_OK);
+    memset(ramdisk_block(f->disk, PART_FIRST + 4), 0x11, 5 * RAMDISK_BLOCK_SIZE);
+    writes = f->disk->writes;
+    erase_unit = 2;
+    assert_int_equal(bio_write(f->part, 5, 2 * RAMDISK_BLOCK_SIZE + 7, f->buf), PB_OK);
+    assert_int_equal(erase_calls, 2); /* 2 and 1 */
+    assert_int_equal(erase_lba, PART_FIRST + 7);
+    assert_int_equal(erase_count, 1);
+    assert_int_equal(nor_writes_at_erase, writes);
+    assert_true(f->disk->writes > writes);
+    /* The block before and the block after are as they were */
+    assert_int_equal(ramdisk_block(f->disk, PART_FIRST + 4)[0], 0x11);
+    assert_int_equal(ramdisk_block(f->disk, PART_FIRST + 8)[0], 0x11);
+    assert_memory_equal(ramdisk_block(f->disk, PART_FIRST + 5), f->buf, 2 * RAMDISK_BLOCK_SIZE + 7);
+
+    /* Nothing to write erases nothing */
+    fake_erase_reset();
+    assert_int_equal(bio_write(f->part, 5, 0, f->buf), PB_OK);
+    assert_int_equal(erase_calls, 0);
+
+    /* A range outside the partition is refused before the erase */
+    assert_int_equal(bio_write(f->part, PART_LAST - PART_FIRST, 2 * RAMDISK_BLOCK_SIZE, f->buf),
+                     -PB_ERR_PARAM);
+    assert_int_equal(erase_calls, 0);
+
+    /* An erase that fails is the write's error, and nothing is written */
+    writes = f->disk->writes;
+    erase_rc = -PB_ERR_TIMEOUT;
+    assert_int_equal(bio_write(f->part, 5, RAMDISK_BLOCK_SIZE, f->buf), -PB_ERR_TIMEOUT);
+    assert_int_equal(f->disk->writes, writes);
+
+    /* The flag and no erase: written as it is */
+    fake_erase_reset();
+    bio_reset();
+    disk = ramdisk_attach(f->disk, UU_DISK);
+    assert_true(disk >= 0);
+    assert_int_equal(bio_clear_set_flags(disk, 0, BIO_FLAG_ERASE_BEFORE_WRITE), PB_OK);
+    assert_int_equal(bio_write(disk, 0, RAMDISK_BLOCK_SIZE, f->buf), PB_OK);
+    assert_int_equal(erase_calls, 0);
+
+    /* The flag is the medium's: a partition of a device that has it is
+     * erased, whatever was set on the partition since (bio.md 2.4) */
+    assert_int_equal(bio_set_ios_erase(disk, nor_erase), PB_OK);
+    f->part = bio_allocate_parent(disk, PART_FIRST, PART_LAST, RAMDISK_BLOCK_SIZE, UU_PART, "Part");
+    assert_true(f->part >= 0);
+    assert_int_equal(bio_set_flags(f->part, BIO_FLAG_VISIBLE | BIO_FLAG_WRITABLE), PB_OK);
+    assert_int_equal(bio_write(f->part, 1, RAMDISK_BLOCK_SIZE, f->buf), PB_OK);
+    assert_int_equal(erase_calls, 1);
+    assert_int_equal(erase_lba, PART_FIRST + 1);
 }
 
 static void test_set_private(void **state)
@@ -629,7 +825,7 @@ static void test_a_changed_table_refuses_writes(void **state)
         other_dev, PART_FIRST, PART_LAST, RAMDISK_BLOCK_SIZE, UU_NEW, "Other part");
     assert_true(other_part >= 0);
 
-    erase_calls = 0;
+    fake_erase_reset();
     assert_int_equal(bio_set_ios_erase(f->part, fake_erase), PB_OK);
     assert_int_equal(bio_set_table_changed(-1), -PB_ERR_PARAM);
     assert_int_equal(bio_set_table_changed(CONFIG_BIO_MAX_DEVS), -PB_ERR_PARAM);
@@ -771,6 +967,9 @@ int main(void)
         cmocka_unit_test_setup_teardown(test_missing_ops, setup, teardown),
         cmocka_unit_test_setup_teardown(test_write_done_isnt_inherited, setup, teardown),
         cmocka_unit_test_setup_teardown(test_erase_calls_the_driver, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_erase_asks_unit_after_unit, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_erase_unit, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_write_erases_what_it_writes, setup, teardown),
         cmocka_unit_test_setup_teardown(test_set_private, setup, teardown),
         cmocka_unit_test_setup_teardown(test_get_part_by_uu, setup, teardown),
         cmocka_unit_test_setup_teardown(test_install_partition_table, setup, teardown),

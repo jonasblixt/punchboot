@@ -108,10 +108,12 @@ is on the wire (section 6).
 |                      | `bio_set_readable()`), by UUID        |                                      |
 | `BOOTABLE`           | The boot source policy, never a board | A candidate for a boot (`boot.md` 3) |
 |                      | (`board.md` 6) or a driver            |                                      |
-| `ERASE_BEFORE_WRITE` | The driver                            | 3.3                                  |
+| `ERASE_BEFORE_WRITE` | The driver. It stays on the device a  | The medium only clears bits when it  |
+|                      | table is on                           | is written: a write erases (3.3)     |
 
 - **The flags gate the host, not pb.** Inside pb every device can be read and written whatever
-  its flags say; `BOOTABLE` is the one flag the core itself obeys.
+  its flags say. The core itself obeys two: `BOOTABLE`, and `ERASE_BEFORE_WRITE`, by which a
+  write erases (3.3).
 - **A driver sets no more than the medium allows**: a device that must never be written from
   command mode is registered without `WRITABLE`, and one a host must not see without
   `VISIBLE` (an eMMC's RPMB).
@@ -204,7 +206,7 @@ Writes `length` bytes of `buf` from block `lba` on.
 - **A write that fails** leaves any of the blocks written, in any order. Writing isn't atomic;
   what needs it writes two copies (`boot.md` 3.7).
 - **It erases what it writes** on a device with `ERASE_BEFORE_WRITE` (3.3, D-107): the blocks
-  the write covers, the last one whole, then it writes them. **Not yet in the code (F-475).**
+  the write covers, the last one whole, then it writes them.
 - A length of 0, the buffer and the limit as for a read.
 - `-PB_ERR_NOT_SUPPORTED`: the device has no write.
 - `-PB_ERR_STATE`: a partition whose table an install changed, until the reset (section 4).
@@ -246,8 +248,9 @@ been erased since they were last written.
 
 - **`bio_write()` erases** (D-067, D-107): on a device with the flag a write erases the
   blocks it covers and then writes them, so no user has to know the medium: a host, a
-  policy's state, a board. **Not yet in the code (F-475)**: today the writer erases, as in
-  every release.
+  policy's state, a board. Until 3.0.0 the writer erased.
+- **The flag is the medium's**: a partition is erased when the device it is on has the flag,
+  whatever was set on the partition since.
 - **Exactly the blocks it writes**, as an erase (above): a larger erase unit only where the
   write covers it whole. A last block the core pads is written whole (3.2), so it is erased
   whole.
@@ -291,8 +294,6 @@ is the partition table's, set on the device the table is on
 (`bio_set_install_partition_cb()`). Without one: `-PB_ERR_NOT_SUPPORTED`.
 
 ### 3.6 Function : bio_erase_unit() [optional]
-
-**Not yet in the code (F-475).**
 
 ```
 Argument : bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased
@@ -437,9 +438,11 @@ suite" is the conformance suite below.
 | The codes of `drivers.md` 3 | yes (`test_mmc_`   | yes               | yes                 |         |
 |                             | `emmc`, `test_`    |                   |                     |         |
 |                             | `imx_usdhc`)       |                   |                     |         |
-| Erase: exactly the blocks   | n/a: no erase,     | yes (`test_imx_`  | n/a: no erase,      |         |
-|                             | `NOT_SUPPORTED`    | `flexspi`, the    | `NOT_SUPPORTED`     |         |
-|                             | (the suite)        | suite)            | (the suite)         |         |
+| Erase: exactly the blocks,  | n/a: no erase,     | yes (`test_imx_`  | n/a: no erase,      |         |
+| a unit a call               | `NOT_SUPPORTED`    | `flexspi`, the    | `NOT_SUPPORTED`     |         |
+|                             | (the suite)        | suite)            | (the suite); the    |         |
+|                             |                    |                   | host's flash: yes   |         |
+|                             |                    |                   | (the suite)         |         |
 | `write_done`                | yes (`test_mmc_`   | n/a               | n/a                 |         |
 |                             | `core`, the suite  |                   |                     |         |
 |                             | on a boot          |                   |                     |         |
@@ -464,6 +467,10 @@ The core:
 | A block larger than the block buffer is refused  | yes (`test_bio`)       |         |
 | A UUID that is taken is refused                  | yes (`test_bio`)       |         |
 | A partition lies inside its parent               | yes (`test_bio`)       |         |
+| A write erases what it writes, by the medium's   | yes (`test_bio`, the   |         |
+| flag                                             | suite)                 |         |
+| An erase asks the driver unit after unit, and    | yes (`test_bio`)       |         |
+| refuses a count that can't be                    |                        |         |
 
 The partition tables:
 
@@ -492,8 +499,9 @@ blocks named, of 0 blocks and outside the device, or `-PB_ERR_NOT_SUPPORTED` fro
 without one; `write_done` after a complete write; a write that fails half way, whole blocks
 and in the core's last block: the caller gets `-PB_ERR_IO` or `-PB_ERR_TIMEOUT`, nothing
 outside the range is written, and the same write works next; a read that fails, whole blocks
-and half a block: the same errors, and the same read works next. On a device with
-`ERASE_BEFORE_WRITE` it erases before it writes (3.3). It runs against the RAM disk (512 byte
+and half a block: the same errors, and the same read works next. It never erases before it
+writes: a write stores its bytes over what the blocks held, on a device with
+`ERASE_BEFORE_WRITE` too (3.3). It runs against the RAM disk (512 byte
 and 4 KiB blocks, and a partition), the host's disk and its flash (`test_bio_conformance`),
 `mmc_core` on the e.MMC's user area and a boot partition and on the SD model (`test_mmc_emmc`,
 `test_mmc_sd`), through the uSDHC's driver and model (`test_imx_usdhc`), and the FlexSPI's
@@ -505,7 +513,4 @@ flash can't be made to fail a read: they skip that case.
 
 ## 9. Not yet in the code
 
-| Finding | What                                                                  |
-| ------- | --------------------------------------------------------------------- |
-| F-475   | A write erases what it writes; a driver's erase is one unit (3.2,     |
-|         | 3.3, 3.6)                                                             |
+Nothing: the contract is in the code (2026-12-06).

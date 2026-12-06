@@ -79,30 +79,11 @@ static void pb_boot_state_defaults(struct pb_boot_state *state)
     state->magic = PB_STATE_MAGIC;
 }
 
-/* NOR flash only clears bits when it is written: erase the state's blocks
- * first. How many they are is the device's to say (bio.md 2.3): the state is
- * 512 bytes, a part of one block or several. bio_write() pads the last one */
+/* On a medium that only clears bits when it is written (NOR) bio_write()
+ * erases the state's blocks first, and pads the last one: the state is 512
+ * bytes, a part of one block or several (bio.md 3.2, 3.3) */
 static int pb_boot_state_write(bio_dev_t part)
 {
-    /* A handle that isn't one answers an error, not flags (F-406) */
-    int flags = bio_get_flags(part);
-
-    if (flags < 0)
-        return flags;
-
-    if (flags & BIO_FLAG_ERASE_BEFORE_WRITE) {
-        ssize_t block_size = bio_block_size(part);
-        int rc;
-
-        if (block_size <= 0)
-            return -PB_ERR_PARAM;
-
-        rc = bio_erase(part, 0, div_round_up(sizeof(struct pb_boot_state), (size_t)block_size));
-
-        if (rc != PB_OK)
-            return rc;
-    }
-
     return bio_write(part, 0, sizeof(struct pb_boot_state), &boot_state);
 }
 

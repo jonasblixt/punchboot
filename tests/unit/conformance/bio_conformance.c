@@ -78,24 +78,10 @@ static void assert_all(const uint8_t *buf, size_t len, uint8_t value)
     }
 }
 
-/* The blocks a length of bytes touches */
-static size_t blocks_of(size_t len)
-{
-    return (len + bs - 1) / bs;
-}
-
-/* Erases what a write is about to store on a device with
- * BIO_FLAG_ERASE_BEFORE_WRITE: today the writer erases (bio.md 3.3) */
-static void prepare(lba_t lba, size_t len)
-{
-    if (erase_first)
-        assert_int_equal(bio_erase(dev, lba, blocks_of(len)), PB_OK);
-}
-
-/* A write that works, with the erase before it where the medium needs one */
+/* A write that works. Nothing is erased before it: on a device with
+ * BIO_FLAG_ERASE_BEFORE_WRITE the write does it (bio.md 3.2, 3.3) */
 static void put(lba_t lba, size_t len, const void *buf)
 {
-    prepare(lba, len);
     assert_int_equal(bio_write(dev, lba, len, buf), PB_OK);
 }
 
@@ -291,6 +277,42 @@ void bio_3_any_length_in_one_call(void **state)
     end();
 }
 
+/* bio.md 3.2, 3.3: a write stores its bytes whatever the blocks held, on a
+ * medium that only clears bits too: the write erases the blocks it covers,
+ * the last one whole, and no block beside them */
+void bio_3_2_a_write_stores_its_bytes_over_what_was_there(void **state)
+{
+    uint8_t *before = out; /* 6 blocks */
+    uint8_t *data; /* 3 blocks */
+    size_t len;
+    (void)state;
+
+    begin();
+    data = out + 6 * bs;
+    fill(before, 6 * bs, 14);
+    put(0, 6 * bs, before);
+
+    /* Whole blocks */
+    fill(data, 3 * bs, 15);
+    put(2, 2 * bs, data);
+    assert_blocks(0, 2, before);
+    assert_blocks(2, 2, data);
+    assert_blocks(4, 2, before + 4 * bs);
+
+    /* A length that isn't whole blocks: the last block is the bytes given
+     * and zeros, and the block after it is as it was */
+    len = bs + bs / 2;
+    fill(data, 3 * bs, 16);
+    put(1, len, data);
+    assert_int_equal(bio_read(dev, 1, 2 * bs, in), PB_OK);
+    assert_memory_equal(in, data, len);
+    for (size_t i = len; i < 2 * bs; i++)
+        assert_int_equal(in[i], 0);
+    assert_blocks(0, 1, before);
+    assert_blocks(4, 2, before + 4 * bs);
+    end();
+}
+
 /* bio.md 3.2: a write that fails leaves any of its blocks written, and none
  * outside it; the caller sees the error, not PB_OK (drivers.md 3: there is
  * no partial success). The device is usable after it (drivers.md 3) */
@@ -316,7 +338,6 @@ void bio_3_2_a_write_that_fails_half_way(void **state)
     fill(data, 6 * bs, 11);
 
     /* Blocks 1 to 6, the medium fails after two of them */
-    prepare(1, 6 * bs);
     fault->fail_writes(1, 2);
     rc = bio_write(dev, 1, 6 * bs, data);
     fault->end();
@@ -333,7 +354,6 @@ void bio_3_2_a_write_that_fails_half_way(void **state)
     /* A length that isn't whole blocks: the medium fails in the last block,
      * which the core writes from its block buffer (bio.md 3.2) */
     len = 2 * bs + bs / 2;
-    prepare(1, len);
     fault->fail_writes(1, 2);
     rc = bio_write(dev, 1, len, before);
     fault->end();

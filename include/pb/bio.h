@@ -32,8 +32,8 @@
  * Write access
  *
  * \def BIO_FLAG_ERASE_BEFORE_WRITE
- * The medium only clears bits when it is written: a write needs an erase
- * first (bio.md 3.3)
+ * The medium only clears bits when it is written: bio_write() erases the
+ * blocks it writes first (bio.md 3.3)
  *
  * \def BIO_FLAG_RFU4, BIO_FLAG_RFU7 to BIO_FLAG_RFU15
  * Reserved for future use
@@ -67,7 +67,10 @@ typedef unsigned int lba_t;
 
 typedef int (*bio_read_t)(bio_dev_t dev, lba_t lba, size_t length, void *buf);
 typedef int (*bio_write_t)(bio_dev_t dev, lba_t lba, size_t length, const void *buf);
-typedef int (*bio_erase_t)(bio_dev_t dev, lba_t first_lba, size_t count);
+/* A driver's erase is one erase unit of the medium a call: the largest that
+ * starts at first_lba and that count blocks cover whole. *erased is how many
+ * blocks that was, 1 to count (bio.md 3.6) */
+typedef int (*bio_erase_t)(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased);
 typedef int (*bio_call_t)(bio_dev_t dev, int param);
 
 /**
@@ -362,6 +365,10 @@ int bio_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf);
 /**
  * Erase block device
  *
+ * All the blocks, one erase unit of the medium after the other, without a
+ * kick of the watchdog: for a few blocks. A caller that owns the time uses
+ * bio_erase_unit() (bio.md 3.3).
+ *
  * @param[in] dev Block device handle
  * @param[in] first_lba First block to erase
  * @param[in] count Number of blocks to erase
@@ -370,12 +377,31 @@ int bio_write(bio_dev_t dev, lba_t lba, size_t length, const void *buf);
  *         -PB_ERR_NOT_SUPPORTED, when there is no underlying erase function,
  *         -PB_ERR_STATE, a partition whose device's table an install
  *         changed: until the reset (bio.md 4),
- *         -PB_ERR_PARAM, bad device handle, or first_lba and/or count is
- *                        out of range,
+ *         -PB_ERR_PARAM, bad device handle, first_lba and/or count is
+ *                        out of range, or a range the medium's erase units
+ *                        can't cover exactly,
  *         -PB_ERR_IO, Driver I/O errors,
  *         -PB_ERR_TIMEOUT, Driver timeouts
  */
 int bio_erase(bio_dev_t dev, lba_t first_lba, size_t count);
+
+/**
+ * Erase one erase unit of the medium (bio.md 3.6)
+ *
+ * The largest unit that starts at first_lba and that count blocks cover
+ * whole. A caller erases a range unit by unit with it, and kicks the
+ * watchdog or looks at the clock in between.
+ *
+ * @param[in] dev Block device handle
+ * @param[in] first_lba First block to erase
+ * @param[in] count Number of blocks to erase, at most
+ * @param[out] erased Number of blocks erased: 1 to count, 0 for a count of
+ *                    0 and after an error
+ *
+ * @return As bio_erase(), and -PB_ERR_IO for a driver that erased nothing
+ *         or more than count
+ */
+int bio_erase_unit(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased);
 
 /**
  * Install partition table on a device

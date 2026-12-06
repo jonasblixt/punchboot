@@ -355,8 +355,10 @@ static int nor_init(void)
         return nor;
 
     rc = static_ptbl_init_mapped(nor, BOARD_NOR_BASE, nor_table);
-    /* As the core does for its table's device: a host writes the partitions */
-    (void)bio_set_flags(nor, BIO_FLAG_VISIBLE);
+    /* As the core does for its table's device: a host writes the partitions,
+     * and the medium's flag stays */
+    (void)bio_clear_set_flags(
+        nor, (uint16_t)~(BIO_FLAG_VISIBLE | BIO_FLAG_ERASE_BEFORE_WRITE), BIO_FLAG_VISIBLE);
 
     if (rc != PB_OK)
         return rc;

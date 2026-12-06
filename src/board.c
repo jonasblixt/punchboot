@@ -62,8 +62,11 @@ static int setup_partitions(void)
     }
 
     rc = board.ptbl.ops->init(&board.ptbl, dev);
-    /* The device itself is only visible, to report its capacity */
-    (void)bio_set_flags(dev, BIO_FLAG_VISIBLE);
+    /* The device itself is only visible, to report its capacity. What its
+     * medium is stays: a write to it or to a partition erases by that flag
+     * (bio.md 2.4, 3.3) */
+    (void)bio_clear_set_flags(
+        dev, (uint16_t)~(BIO_FLAG_VISIBLE | BIO_FLAG_ERASE_BEFORE_WRITE), BIO_FLAG_VISIBLE);
 
     if (rc != PB_OK) {
         LOG_WARN("No partition table (%i)", rc);

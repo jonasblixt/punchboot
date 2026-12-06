@@ -759,14 +759,15 @@ static void test_commit_write_errors(void **state)
     assert_true(state_valid(f, BACKUP_LBA));
 }
 
-/* NOR flash: the state partitions are erased before they are written */
+/* NOR flash: the state partitions are erased before they are written, by
+ * bio_write() (bio.md 3.3). The fake erases all it is asked for in a call */
 static struct ramdisk *erase_disk;
 static lba_t erased[4];
 static size_t erased_blocks[4];
 static unsigned int erase_calls;
 static int erase_rc;
 
-static int fake_nor_erase(bio_dev_t dev, lba_t first_lba, size_t count)
+static int fake_nor_erase(bio_dev_t dev, lba_t first_lba, size_t count, size_t *done)
 {
     (void)dev;
     if (erase_calls < 4) {
@@ -777,6 +778,7 @@ static int fake_nor_erase(bio_dev_t dev, lba_t first_lba, size_t count)
     if (erase_rc != PB_OK)
         return erase_rc;
     memset(ramdisk_block(erase_disk, first_lba), 0xff, count * erase_disk->block_size);
+    *done = count;
     return PB_OK;
 }
 

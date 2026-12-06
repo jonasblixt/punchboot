@@ -84,6 +84,8 @@ static const void *delivery_cfg;
 static const struct boot_driver *driver;
 static const struct cm_config *cm_cfg;
 static uint16_t disk_flags;
+/* What the table's device has besides its host flags: its medium's */
+static uint16_t medium_flags;
 static unsigned int lookups, flags_set;
 /* The board's status(): its text, its result and how often it was called */
 static const char *status_text;
@@ -121,6 +123,11 @@ int bio_set_flags(bio_dev_t dev, uint16_t flags)
     return PB_OK;
 }
 
+int bio_clear_set_flags(bio_dev_t dev, uint16_t clear_flags, uint16_t set_flags)
+{
+    return bio_set_flags(dev, (uint16_t)((disk_flags & ~clear_flags) | set_flags));
+}
+
 /*
  * The partition table. It stands for a table of any kind: src/board.c knows
  * none. Like a driver it leaves the device with flags of its own.
@@ -148,7 +155,8 @@ static int ptbl_init(const struct ptbl *ptbl, bio_dev_t dev)
     call("ptbl");
     ptbl_arg = ptbl;
     ptbl_dev = dev;
-    disk_flags = BIO_FLAG_BOOTABLE | BIO_FLAG_READABLE | BIO_FLAG_WRITABLE | BIO_FLAG_VISIBLE;
+    disk_flags = BIO_FLAG_BOOTABLE | BIO_FLAG_READABLE | BIO_FLAG_WRITABLE | BIO_FLAG_VISIBLE |
+                 medium_flags;
     return rc.ptbl;
 }
 
@@ -344,6 +352,7 @@ static int setup(void **state)
     driver = NULL;
     cm_cfg = NULL;
     disk_flags = 0;
+    medium_flags = 0;
     lookups = 0;
     flags_set = 0;
     status_text = "";
@@ -657,6 +666,18 @@ static void test_failed_policy_sets_up_the_handover(void **state)
 }
 
 /* Command mode installs the table, its boot commands need the driver */
+/* bio.md 2.4: the device a table is on keeps its medium's flag, by which a
+ * write erases (bio.md 3.3). Its host flags go, as before */
+static void test_the_tables_device_keeps_its_mediums_flag(void **state)
+{
+    (void)state;
+
+    medium_flags = BIO_FLAG_ERASE_BEFORE_WRITE;
+    assert_int_equal(board_setup(), PB_OK);
+    assert_int_equal(flags_set, 1);
+    assert_int_equal(disk_flags, BIO_FLAG_VISIBLE | BIO_FLAG_ERASE_BEFORE_WRITE);
+}
+
 static void test_no_partition_table(void **state)
 {
     (void)state;
@@ -1320,6 +1341,7 @@ int main(void)
 {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test_setup(test_setup, setup),
+        cmocka_unit_test_setup(test_the_tables_device_keeps_its_mediums_flag, setup),
         cmocka_unit_test_setup(test_report_degraded, setup),
         cmocka_unit_test_setup(test_report_degraded_and_a_failed_setup, setup),
         cmocka_unit_test_setup(test_failed_handover, setup),

@@ -1063,6 +1063,13 @@ struct mmc_hal {
 - `bio_get_first_block()`, `bio_get_last_block()` and `bio_get_no_of_blocks()` return
   `int64_t`.
 - A UUID that another device has is refused at registration (`-PB_ERR_PARAM`).
+- A driver's erase is one erase unit a call (`bio.md` 3.6, D-107): `bio_erase_t` gets a
+  `size_t *erased`. It erases the largest unit that starts at `first_lba` and that `count`
+  blocks cover whole, and stores how many blocks that was. The core loops (`bio_erase()`),
+  and command mode kicks the watchdog between two units.
+- `bio_write()` erases the blocks it writes on a device with `BIO_FLAG_ERASE_BEFORE_WRITE`
+  (`bio.md` 3.3). A board or a policy that erased before its write drops the erase; the
+  board sizes its chunk (`CONFIG_CM_BUF_SIZE_KiB`) and its watchdog with the erase counted.
 
 **A USB device controller** (`usb.md` 4): every operation of `struct usbd_hal_ops` is
 mandatory, `stop` too, and `usbd_init_hal_ops()` refuses a driver that leaves one out. 2.x

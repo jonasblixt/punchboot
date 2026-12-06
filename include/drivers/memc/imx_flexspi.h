@@ -162,10 +162,12 @@ struct flexspi_core_config {
 /**
  * Set up the controller and register a block device per flash.
  *
- * The longest time per unit (drivers.md 3): a block's erase is the board's
- * erase_time_ms of the units it takes, a page program time_page_program_ms,
- * and a read is IP commands of 32 KiB at most, each bounded by 1 s
- * (FLEXSPI_TIMEOUT_us). Every wait returns -PB_ERR_TIMEOUT at its bound.
+ * The longest time per unit (drivers.md 3): an erase is one erase unit a
+ * call (bio.md 3.6), the board's erase_time_ms of that unit; a page program
+ * is time_page_program_ms, and a write to a block is its erase and its
+ * pages (bio.md 3.3); a read is IP commands of 32 KiB at most, each bounded
+ * by 1 s (FLEXSPI_TIMEOUT_us). Every wait returns -PB_ERR_TIMEOUT at its
+ * bound.
  *
  * @return PB_OK, -PB_ERR_TIMEOUT when the controller or a flash doesn't
  *         answer, -PB_ERR_NOT_FOUND for a flash whose id isn't the board's,
