@@ -79,8 +79,8 @@ int cm_cmd_read_caps(void)
     caps.stream_no_of_buffers = 2;
     caps.stream_buffer_size = CM_BUF_SIZE;
     caps.chunk_transfer_max_bytes = CM_BUF_SIZE;
-    /* pb's timeout for a transfer (command-mode.md 4.6). pb sets no bound
-     * on an erase, so a host uses its own (F-375) */
+    /* pb's timeout for a transfer (command-mode.md 4.6). The erase's stays
+     * zero, reserved: an erase answers within this one (D-107) */
     caps.operation_timeout_ms = CONFIG_CM_TRANSFER_TIMEOUT * 1000;
 
     pb_wire_init_result2(&cm_result, PB_RESULT_OK, &caps, sizeof(caps));

@@ -62,7 +62,7 @@ void cm_stream_end(void);
 bool cm_part_hidden(const uuid_t uu);
 int cm_cmd_bpak_read(void);
 int cm_cmd_part_verify(void);
-int cm_cmd_part_erase(struct pb_command_erase_part *erase_cmd);
+int cm_cmd_part_erase_blocks(void);
 int cm_cmd_part_tbl_install(const struct pb_command_install_part_table *install_cmd);
 int cm_cmd_part_tbl_read(void);
 int cm_cmd_stream_init(void);

@@ -253,6 +253,10 @@ and `configs/test_defconfig` were then removed.
 | `test_old_hosts.py`   | new: released hosts' CLI against pb-host (D-008, guard 3), with `PB_OLD_HOSTS`;         |
 |                       | `scripts/pbdev run scripts/ci/old-hosts.sh` installs them and runs it                   |
 | `test_in_place.py`    | new: the in place source on the host's flash: boot, placement, verification             |
+| `test_erase.py`       | new: the host's flash is erased: a write over what was there, `PART_ERASE_BLOCKS`, the  |
+|                       | retired `PART_ERASE` (D-107)                                                            |
+| `test_host_erase.py`  | new: the host's side of an erase, against a scripted device: it asks again from where   |
+|                       | the device stopped, a count that can't be, a device older than the command              |
 | `test_pbstate.py`     | new: the pbstate tool's command line on pb-host's disk, its library's symbols, a build  |
 |                       | with default partitions                                                                 |
 

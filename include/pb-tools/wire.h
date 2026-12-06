@@ -77,7 +77,7 @@ enum pb_commands {
     PB_CMD_PART_VERIFY,
     PB_CMD_PART_ACTIVATE,
     PB_CMD_PART_BPAK_READ,
-    PB_CMD_PART_ERASE,
+    PB_CMD_PART_ERASE, /* Retired in 3.0.0: PB_CMD_PART_ERASE_BLOCKS */
     PB_CMD_AUTHENTICATE,
     PB_CMD_AUTH_SET_PASSWORD,
     PB_CMD_STREAM_INITIALIZE,
@@ -93,6 +93,7 @@ enum pb_commands {
     PB_CMD_BOOT_STATUS,
     PB_CMD_LOG_READ,
     PB_CMD_COMMAND_LIST,
+    PB_CMD_PART_ERASE_BLOCKS,
     PB_CMD_END, /* Sentinel, must be the last entry */
 };
 
@@ -270,13 +271,40 @@ PACK(struct pb_command_read_bpak {
 });
 
 /**
- * Erase partition command
+ * Erase partition command, PB_CMD_PART_ERASE
+ *
+ * Retired in 3.0.0: the command answers PB_RESULT_NOT_SUPPORTED, and
+ * PB_CMD_PART_ERASE_BLOCKS replaces it. The layout stays.
  */
 PACK(struct pb_command_erase_part {
     uint8_t uuid[16]; /*!< UUID of partition to erase */
     uint32_t start_lba; /*!< First lba to erase */
     uint32_t block_count; /*!< Number of blocks to erase */
     uint8_t rz[8]; /*!< Reserved */
+});
+
+/**
+ * Erase blocks of a partition, PB_CMD_PART_ERASE_BLOCKS
+ *
+ * The device erases whole erase units of the medium from first_block on,
+ * until block_count blocks are erased or its time is up, and at least one.
+ * The result says how many blocks it erased: the host asks again from the
+ * next block until it has them all.
+ */
+PACK(struct pb_command_part_erase_blocks {
+    uint8_t uuid[16]; /*!< UUID of the partition */
+    uint64_t first_block; /*!< First block to erase, counted from the
+                               partition's first block */
+    uint32_t block_count; /*!< Number of blocks to erase, at most */
+    uint8_t rz[4]; /*!< Reserved */
+});
+
+/**
+ * Erase blocks result
+ */
+PACK(struct pb_result_part_erase_blocks {
+    uint32_t block_count; /*!< Number of blocks erased, from first_block on */
+    uint8_t rz[28]; /*!< Reserved */
 });
 
 /**

@@ -13,6 +13,9 @@ again):
 
 A scenario's steps and setup are frozen once its transcript is committed. To
 cover more, add a scenario.
+
+A step in RETIRED is not replayed: its command is retired, and the host no
+longer sends it. The transcript keeps the step, as it was recorded.
 """
 
 from __future__ import annotations
@@ -34,6 +37,8 @@ from .pbtest import (
     AUTH_TOKEN,
     DEV_KEY_ID,
     DISK_UUID,
+    NOR_LOADED_UUID,
+    NOR_UUID,
     READABLE_UUID,
     REPO_ROOT,
     SYSTEM_A_UUID,
@@ -51,6 +56,11 @@ GOLDEN_IMAGE = REPO_ROOT / "tests" / "compat" / "bpak" / "v0.9.3" / "two-parts.b
 UNKNOWN_UUID = "8ff2ad4c-b4a6-4f17-9d6a-0d1c8bd05b10"
 DATA = bytes(range(256)) * 32  # 8 KiB, two of pb-host's chunks
 CHUNK = 4 * 1024  # pb-host's chunk_transfer_max_bytes (CONFIG_CM_BUF_SIZE_KiB)
+
+# PART_ERASE is retired in 3.0.0 and PART_ERASE_BLOCKS replaces it (D-107,
+# command-mode.md 5.8): Session.part_erase() sends the new command, which
+# these steps' device doesn't have
+RETIRED = {"partitions": {"part_erase", "part_erase_unknown"}}
 
 
 def _files(tmp: pathlib.Path) -> None:
@@ -73,6 +83,8 @@ class Scenario:
     name: str
     steps: list[tuple[str, Callable[[punchboot.Session, pathlib.Path], object]]]
     setup: Callable[[Device, pathlib.Path], None] | None = None
+    # Recorded from a device with the memory mapped flash, which is erased
+    nor: bool = False
 
 
 def _install_table(device: Device, _tmp: pathlib.Path) -> None:
@@ -222,6 +234,23 @@ SCENARIOS = [
             ("device_reset", lambda s, _: s.device_reset()),
         ],
     ),
+    Scenario(
+        # PART_ERASE_BLOCKS (3.0.0, D-107), and a write that erases
+        "erase",
+        setup=_install_table,
+        nor=True,
+        steps=[
+            ("part_write", lambda s, t: s.part_write(t / "data", NOR_LOADED_UUID)),
+            ("part_erase", lambda s, _: s.part_erase(NOR_LOADED_UUID)),
+            ("part_write_other", lambda s, t: s.part_write(t / "other", NOR_LOADED_UUID)),
+            ("part_write_over", lambda s, t: s.part_write(t / "data", NOR_LOADED_UUID)),
+            ("part_verify", lambda s, t: s.part_verify(t / "data", NOR_LOADED_UUID)),
+            ("part_erase_no_erase", lambda s, _: s.part_erase(SYSTEM_A_UUID)),
+            ("part_erase_not_writable", lambda s, _: s.part_erase(NOR_UUID)),
+            ("part_erase_unknown", lambda s, _: s.part_erase(UNKNOWN_UUID)),
+            ("device_reset", lambda s, _: s.device_reset()),
+        ],
+    ),
 ]
 
 
@@ -230,7 +259,10 @@ def _run(
 ) -> list[str]:
     """Run the steps of a scenario, return the description of each result."""
     results = []
+    retired = RETIRED.get(scenario.name, set())
     for name, call in scenario.steps:
+        if name in retired:
+            continue
         step(name)
         try:
             results.append(transcript.describe(call(s, tmp)))
@@ -252,7 +284,7 @@ def _record(
     tmp_path: pathlib.Path,
     socket_dir: pathlib.Path,
 ) -> None:
-    device = Device(pb_host_binary, tmp_path / "device")
+    device = Device(pb_host_binary, tmp_path / "device", nor=scenario.nor)
     device.workdir.mkdir()
     try:
         device.start()
@@ -296,6 +328,9 @@ def test_transcripts(
 
     steps = transcript.load(path)
     assert [st.name for st in steps] == [name for name, _ in scenario.steps]
+    retired = RETIRED.get(scenario.name, set())
+    assert retired <= {st.name for st in steps}
+    steps = [st for st in steps if st.name not in retired]
 
     fake = transcript.FakeDevice(socket_dir / "fake", steps)
     io = RecordingTransport(SocketTransport(socket_dir / "fake"))

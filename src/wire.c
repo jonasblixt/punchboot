@@ -32,6 +32,10 @@ _Static_assert(sizeof(struct pb_command_verify_part) == 55, "pb_command_verify_p
 _Static_assert(sizeof(struct pb_command_activate_part) == 32, "pb_command_activate_part size");
 _Static_assert(sizeof(struct pb_command_read_bpak) == 32, "pb_command_read_bpak size");
 _Static_assert(sizeof(struct pb_command_erase_part) == 32, "pb_command_erase_part size");
+_Static_assert(sizeof(struct pb_command_part_erase_blocks) == 32,
+               "pb_command_part_erase_blocks size");
+_Static_assert(sizeof(struct pb_result_part_erase_blocks) == 32,
+               "pb_result_part_erase_blocks size");
 _Static_assert(sizeof(struct pb_command_install_part_table) == 17,
                "pb_command_install_part_table size");
 _Static_assert(sizeof(struct pb_result_device_identifier) == 55,

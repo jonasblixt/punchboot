@@ -34,6 +34,20 @@ def test_command_request_from_bytes_and_struct() -> None:
     assert struct.unpack_from("<II", frame, 24) == (0x11223344, 5)
 
 
+def test_erase_blocks_layout() -> None:
+    req = wire.pb_command_part_erase_blocks(first_block=0x1122334455667788, block_count=5)
+    req.uuid[:] = list(range(16))
+    frame = wire.command(wire.Command.PB_CMD_PART_ERASE_BLOCKS, req)
+    assert frame[4] == 31
+    assert frame[8:24] == bytes(range(16))
+    assert struct.unpack_from("<QI4x", frame, 24) == (0x1122334455667788, 5)
+    assert wire.pb_command_part_erase_blocks.sizeof() == 32
+
+    res = wire.pb_result_part_erase_blocks.unpack(struct.pack("<I28x", 0x01020304))
+    assert res.block_count == 0x01020304
+    assert wire.pb_result_part_erase_blocks.sizeof() == 32
+
+
 def test_command_request_size() -> None:
     frame = wire.command(wire.Command.PB_CMD_BOARD_COMMAND, b"\xff" * 504)
     assert frame[8:] == b"\xff" * 504

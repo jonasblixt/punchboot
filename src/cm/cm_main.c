@@ -443,11 +443,14 @@ static int pb_command_parse(void)
         break;
 
     case PB_CMD_PART_ERASE: {
-        struct pb_command_erase_part *erase_cmd = (struct pb_command_erase_part *)cm_cmd.request;
-
-        rc = cm_cmd_part_erase(erase_cmd);
-        pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
+        /* Retired in 3.0.0 (D-107): PART_ERASE_BLOCKS replaced it. It
+         * erased the blocks a host named in one call of the driver, however
+         * many, without a kick (command-mode.md 5.8) */
+        pb_wire_init_result(&cm_result, -PB_RESULT_NOT_SUPPORTED);
     } break;
+    case PB_CMD_PART_ERASE_BLOCKS:
+        rc = cm_cmd_part_erase_blocks();
+        break;
     case PB_CMD_LOG_READ:
         rc = cm_cmd_log_read();
         break;

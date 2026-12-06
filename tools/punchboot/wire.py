@@ -63,6 +63,7 @@ class Command(IntEnum):
     PB_CMD_BOOT_STATUS = 28
     PB_CMD_LOG_READ = 29
     PB_CMD_COMMAND_LIST = 30
+    PB_CMD_PART_ERASE_BLOCKS = 31
 
 
 class Result(IntEnum):
@@ -253,11 +254,28 @@ class pb_command_read_bpak(Struct):
 
 
 class pb_command_erase_part(Struct):
+    # PB_CMD_PART_ERASE, retired in 3.0.0: the layout stays
     _fields_ = (
         ("uuid", u8 * 16),
         ("start_lba", u32),
         ("block_count", u32),
         ("rz", u8 * 8),
+    )
+
+
+class pb_command_part_erase_blocks(Struct):
+    _fields_ = (
+        ("uuid", u8 * 16),
+        ("first_block", u64),
+        ("block_count", u32),
+        ("rz", u8 * 4),
+    )
+
+
+class pb_result_part_erase_blocks(Struct):
+    _fields_ = (
+        ("block_count", u32),
+        ("rz", u8 * 28),
     )
 
 
@@ -393,6 +411,8 @@ STRUCTS: tuple[type[Struct], ...] = (
     pb_command_activate_part,
     pb_command_read_bpak,
     pb_command_erase_part,
+    pb_command_part_erase_blocks,
+    pb_result_part_erase_blocks,
     pb_command_install_part_table,
     pb_result_device_identifier,
     pb_result_slc,

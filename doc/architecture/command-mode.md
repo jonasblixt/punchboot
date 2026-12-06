@@ -405,7 +405,7 @@ The watchdog covers command mode's commands (`system.md` 5.4).
 - **An erase** (`PART_ERASE_BLOCKS`, 5.3) kicks before each erase unit and stops when its time
   is up: a second, or a quarter of the transfer timeout where that is less. It answers how far
   it came. The longest time without a kick is one unit's erase, and the answer comes after
-  that time plus one unit at most. **Not yet in the code (F-476).**
+  that time plus one unit at most.
 - **A write to a medium that is erased** erases the chunk's blocks first (`bio.md` 3.2): a
   chunk there is its erase and its write.
 - While a command runs, no other task runs (`board.md` 4.5).
@@ -539,7 +539,9 @@ and no board in the tree set the flag.
   `cm_main.c` and F-032 say: `board.md` 2.1 and 2.4 rely on it.
 - **`PART_ERASE_BLOCKS`** (D-107): how a host erases a partition, or a part of one, without
   knowing the medium. A write needs no erase before it: the device erases what it writes
-  (5.4). **Not yet in the code (F-476).**
+  (5.4).
+  - It needs `WRITABLE`, which is looked at first: without it the answer is `IO_ERROR`, a
+    stream write's.
   - `first_block` is counted from the partition's first block, in 64 bits. The range lies
     inside the partition, else `INVALID_ARGUMENT`, and nothing is erased.
   - The device erases whole erase units of the medium from `first_block` on, until the range
@@ -710,7 +712,7 @@ Three commands answer `NOT_SUPPORTED`, behind the gate: two in every release fro
 - `PART_ERASE` is retired in 3.0.0 (D-107): `PART_ERASE_BLOCKS` replaces it (5.3). It erased
   the blocks a host named in one call of the driver, however many, without a kick, and its
   first block was the parent device's, in 32 bits. A released host's `part erase` gets
-  `NOT_SUPPORTED`. **Not yet in the code (F-476).**
+  `NOT_SUPPORTED`.
 
 A command is retired, never removed: its handler answers `NOT_SUPPORTED`, and a decision entry
 says why.
@@ -843,5 +845,4 @@ For a change to command mode, a new command or a new method:
 
 | Finding | What                                                                                 |
 | ------- | ------------------------------------------------------------------------------------ |
-| F-476   | `PART_ERASE_BLOCKS`, and `PART_ERASE` retired (4.6, 5.3, 5.8)                        |
 | F-226   | The host uses the caps' timeouts (4.6)                                               |

@@ -14,6 +14,7 @@
 #include <inttypes.h>
 #include <pb/bio.h>
 #include <pb/crypto.h>
+#include <pb/delay.h>
 #include <pb/plat.h>
 #include <string.h>
 #include <uuid.h>
@@ -400,36 +401,98 @@ int cm_cmd_part_verify(void)
     return rc;
 }
 
-int cm_cmd_part_erase(struct pb_command_erase_part *erase_cmd)
+/*
+ * PART_ERASE_BLOCKS's time (command-mode.md 4.6): a second, or a quarter of
+ * the transfer timeout where that is less. Long enough that the round trips
+ * to the host don't count, short enough that the host shows progress and
+ * that the answer is far inside the host's timeout, which is the transfer
+ * timeout (the caps' operation_timeout_ms). The last unit ends after it.
+ */
+#define CM_ERASE_TIME_us                                      \
+    ((CONFIG_CM_TRANSFER_TIMEOUT * 1000000UL / 4) < 1000000UL \
+         ? (CONFIG_CM_TRANSFER_TIMEOUT * 1000000UL / 4)       \
+         : 1000000UL)
+
+/*
+ * PART_ERASE_BLOCKS (command-mode.md 5.3, D-107): erases whole erase units
+ * of the medium from the block the host names, until the range is erased or
+ * the time is up, and at least one. The result says how many blocks: the
+ * host asks again from the next one. The driver knows the units and the
+ * host doesn't have to.
+ */
+int cm_cmd_part_erase_blocks(void)
 {
-    LOG_DBG("Erase: lba=%" PRIu32 " count=%" PRIu32, erase_cmd->start_lba, erase_cmd->block_count);
-    bio_dev_t dev = cm_part_by_uu(erase_cmd->uuid);
+    struct pb_command_part_erase_blocks *cmd =
+        (struct pb_command_part_erase_blocks *)cm_cmd.request;
+    struct pb_result_part_erase_blocks result = { 0 };
+    struct pb_timeout to;
+    size_t erased;
+    int64_t blocks;
+    int rc;
 
-    if (dev < 0)
-        return dev;
+    LOG_DBG("Erase: block=%" PRIu64 " count=%" PRIu32, cmd->first_block, cmd->block_count);
 
-    /* Hosts send the partition's first block, from the partition table, plus
-     * the blocks already erased: an LBA of the parent device. bio_erase()
-     * wants it relative to the partition (F-055). A count of 0, which hosts
-     * older than 2.0 send (F-075), erases nothing, as before. */
-    if (erase_cmd->block_count == 0)
-        return bio_erase(dev, 0, 0);
+    bio_dev_t dev = cm_part_by_uu(cmd->uuid);
+
+    if (dev < 0) {
+        rc = dev;
+        goto err_out;
+    }
 
     /* As a stream write: the partition's flags forbid it (command-mode.md
-     * 5.3). The device a partition table is on has only VISIBLE */
+     * 5.3). The device a partition table is on has no WRITABLE */
     if (!(bio_get_flags(dev) & BIO_FLAG_WRITABLE)) {
         LOG_ERR("Partition may not be erased");
-        return -PB_ERR_IO;
+        rc = -PB_ERR_IO;
+        goto err_out;
     }
 
-    lba_t first = (lba_t)bio_get_first_block(dev);
+    /* A medium without an erase answers that, whatever the range is */
+    rc = bio_erase_unit(dev, 0, 0, &erased);
 
-    if (erase_cmd->start_lba < first) {
-        LOG_ERR("Erase before the partition, lba=%" PRIu32, erase_cmd->start_lba);
-        return -PB_ERR_PARAM;
+    if (rc != PB_OK)
+        goto err_out;
+
+    /* The range is the host's: checked in 64 bits, before a block of it is
+     * a block of the device (command-mode.md 4.2) */
+    blocks = bio_get_no_of_blocks(dev);
+
+    if (blocks < 0 || cmd->first_block > (uint64_t)blocks ||
+        cmd->block_count > (uint64_t)blocks - cmd->first_block) {
+        LOG_ERR("Erase outside the partition");
+        rc = -PB_ERR_PARAM;
+        goto err_out;
     }
 
-    return bio_erase(dev, erase_cmd->start_lba - first, erase_cmd->block_count);
+    rc = pb_timeout_init_us(&to, CM_ERASE_TIME_us);
+
+    if (rc != PB_OK)
+        goto err_out;
+
+    while (result.block_count < cmd->block_count) {
+        plat_wdog_kick(); /* Once per erase unit (command-mode.md 4.6) */
+
+        rc = bio_erase_unit(dev,
+                            (lba_t)(cmd->first_block + result.block_count),
+                            cmd->block_count - result.block_count,
+                            &erased);
+
+        /* Some of the blocks are erased; the answer carries no count */
+        if (rc != PB_OK)
+            goto err_out;
+
+        result.block_count += (uint32_t)erased;
+
+        if (pb_timeout_has_expired(&to))
+            break;
+    }
+
+    pb_wire_init_result2(&cm_result, PB_RESULT_OK, &result, sizeof(result));
+    return PB_OK;
+
+err_out:
+    pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
+    return rc;
 }
 
 /*

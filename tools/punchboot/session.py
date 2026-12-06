@@ -77,8 +77,8 @@ PART_TABLE_ENTRIES_WRITE = 256
 MAX_KEYS = 16
 # pb_command_verify_part.size is 32 bits
 VERIFY_SIZE_MAX = 0xFFFFFFFF
-# pb_command_erase_part.start_lba is 32 bits
-ERASE_LBA_MAX = 0xFFFFFFFF
+# pb_command_part_erase_blocks.block_count is 32 bits
+ERASE_COUNT_MAX = 0xFFFFFFFF
 
 
 def _partuuid_to_uuid(uu: PartUUIDType) -> uuid.UUID:
@@ -693,16 +693,24 @@ class Session:
     ) -> None:
         """Erase partition.
 
+        The device erases as many blocks as it has time for and says how
+        many they were (PB_CMD_PART_ERASE_BLOCKS); the rest is asked for
+        again, until the partition is erased. Nothing of the medium has to be
+        known here. A write needs no erase before it: a device from 3.0.0 on
+        erases what it writes.
+
         Keyword arguments:
-        part_uu -- UUID of partition to erase
+        part_uu     -- UUID of partition to erase
+        progress_cb -- Called with the partition's blocks and the blocks left
 
         Exceptions:
         NotFoundError         -- Partition was not found
-        NotSupportedError     -- If not supported
+        NotSupportedError     -- The partition's medium has no erase, or the
+                                 device is older than 3.0.0: its erase command
+                                 is retired
         NotAuthenticatedError -- Authentication required
-        ArgumentError         -- A chunk would start past LBA 2^32 - 1, which the command
-                                 can't carry, or the partition's last block is below
-                                 its first
+        ArgumentError         -- The partition's last block is below its first
+        GenericError          -- The device answered OK and erased nothing
         """
         uu: uuid.UUID = _partuuid_to_uuid(part_uu)
         try:
@@ -710,45 +718,36 @@ class Session:
         except StopIteration:
             raise NotFoundError from None
 
-        blocks_remaining: int = part.last_block - part.first_block + 1
-        block_offset: int = part.first_block
+        blocks: int = part.last_block - part.first_block + 1
+        offset: int = 0
 
-        # Fewer than none: the loop below would never end (F-421)
-        if blocks_remaining < 0:
+        # Fewer than none (F-421)
+        if blocks < 0:
             raise ArgumentError
 
-        # The first block of every chunk fits the command, or nothing is
-        # erased: masked, it erased blocks near the start of the device
-        if (
-            blocks_remaining > 0
-            and part.first_block + (blocks_remaining - 1) // 64 * 64 > ERASE_LBA_MAX
-        ):
-            raise ArgumentError
-
-        # Note: 64 is not a magical number. On large NOR flashes the largest
-        # erase block is typically 256kByte and sectors size is normally 4k.
-        #
-        # So we chunk up the erase in 256kByte calls because erasing NOR is slow
-        # which means we can't erase everyting in one go. This will trip transport
-        # timeouts and/or WDT.
-        #
-        # This is a bit of a hack for now and the board / block device should
-        # probably provide information about maximum number of blocks that can
-        # be erased per erase call.
-        while count := min(64, blocks_remaining):
+        while offset < blocks:
             if progress_cb:
-                progress_cb(part.last_block - part.first_block + 1, blocks_remaining)
-            erase = wire.pb_command_erase_part(
+                progress_cb(blocks, blocks - offset)
+            erase = wire.pb_command_part_erase_blocks(
                 uuid=_u8_array(uu.bytes),
-                start_lba=block_offset,
-                block_count=count,
+                first_block=offset,
+                block_count=min(blocks - offset, ERASE_COUNT_MAX),
             )
-            self._command(Command.PB_CMD_PART_ERASE, erase)
-            block_offset += count
-            blocks_remaining -= count
+            self._send(Command.PB_CMD_PART_ERASE_BLOCKS, erase)
+            code, response = self._result()
+            # Devices older than the command
+            if code == -Result.PB_RESULT_INVALID_COMMAND:
+                raise NotSupportedError
+            check(code)
+            erased = wire.pb_result_part_erase_blocks.unpack(response).block_count
+            # Nothing, or more than was asked for: the loop would never end,
+            # or count blocks that weren't erased
+            if erased == 0 or erased > blocks - offset:
+                raise GenericError
+            offset += erased
 
         if progress_cb:
-            progress_cb(part.last_block - part.first_block + 1, 0)
+            progress_cb(blocks, 0)
 
     def part_table_install(self, part: PartUUIDType, variant: int = 0) -> None:
         """Install partition table.

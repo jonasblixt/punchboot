@@ -36,6 +36,7 @@ value PB_CMD_PART_RESIZE 27
 value PB_CMD_BOOT_STATUS 28
 value PB_CMD_LOG_READ 29
 value PB_CMD_COMMAND_LIST 30
+value PB_CMD_PART_ERASE_BLOCKS 31
 id PB_LOG_ID_PB 0x8c837982
 id PB_LOG_ID_LIST 0x658c2704
 value PB_RESULT_OK 0
@@ -130,6 +131,12 @@ struct pb_command_erase_part 32
 field pb_command_erase_part.uuid 0 16
 field pb_command_erase_part.start_lba 16 4
 field pb_command_erase_part.block_count 20 4
+struct pb_command_part_erase_blocks 32
+field pb_command_part_erase_blocks.uuid 0 16
+field pb_command_part_erase_blocks.first_block 16 8
+field pb_command_part_erase_blocks.block_count 24 4
+struct pb_result_part_erase_blocks 32
+field pb_result_part_erase_blocks.block_count 0 4
 struct pb_command_install_part_table 17
 field pb_command_install_part_table.uu 0 16
 field pb_command_install_part_table.variant 16 1

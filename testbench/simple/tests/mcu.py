@@ -204,10 +204,9 @@ class Device:
         return Session(device_uuid=self.uuid)
 
     def write_image(self, part: uuid.UUID, image: pathlib.Path) -> None:
-        """Erase, write and verify a partition."""
+        """Write and verify a partition. pb erases what it writes (bio.md 3.3)."""
         s = self.session()
         try:
-            s.part_erase(part)
             s.part_write(image, part)
             s.part_verify(image, part)
         finally:
@@ -218,7 +217,6 @@ class Device:
         s = self.session()
         try:
             for part in (STATE_PRIMARY, STATE_BACKUP):
-                s.part_erase(part)
                 s.part_write(io.BytesIO(blob), part)
         finally:
             s.close()

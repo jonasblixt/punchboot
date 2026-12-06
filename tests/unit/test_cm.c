@@ -916,7 +916,8 @@ static void test_basic_commands(void **state)
     const struct pb_result_device_caps *caps = (const void *)r->response;
     assert_int_equal(caps->stream_no_of_buffers, 2);
     assert_int_equal(caps->stream_buffer_size, BUF_SIZE);
-    /* pb's transfer timeout; no bound on an erase (command-mode.md 4.6) */
+    /* pb's transfer timeout; the erase's is zero, reserved (command-mode.md
+     * 4.6) */
     assert_int_equal(caps->operation_timeout_ms, CONFIG_CM_TRANSFER_TIMEOUT * 1000);
     assert_int_equal(caps->part_erase_timeout_ms, 0);
 
@@ -2602,71 +2603,270 @@ static void test_part_verify_bpak_size_below_a_header(void **state)
     assert_int_equal(crypto.updates, 1);
 }
 
-/* Hosts send the partition's first block from the partition table (10 for
- * UU_RW) plus the blocks already erased (F-055) */
-static void test_part_erase(void **state)
+/* An erase for the fixture's partitions, which the ramdisk doesn't have: a
+ * medium whose erase unit is 'unit' blocks. A call takes 'unit_us' on the
+ * fake clock */
+static struct {
+    struct ramdisk *disk;
+    size_t unit; /* Blocks a call erases at most; 0: all it is asked for */
+    unsigned int unit_us;
+    int rc_at[32]; /* What call n answers, when it isn't PB_OK */
+    unsigned int calls;
+    lba_t lba[32];
+    size_t count[32];
+    unsigned int kicks[32]; /* fake_wdog_kicks at each call */
+} erase_fake;
+
+static int erase_fake_unit(bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased)
+{
+    unsigned int n = erase_fake.calls++;
+    size_t blocks = (erase_fake.unit != 0 && erase_fake.unit < count) ? erase_fake.unit : count;
+
+    (void)dev;
+    assert_true(n < ARRAY_SIZE(erase_fake.lba));
+    erase_fake.lba[n] = first_lba;
+    erase_fake.count[n] = count;
+    erase_fake.kicks[n] = fake_wdog_kicks;
+
+    if (erase_fake.rc_at[n] != PB_OK)
+        return erase_fake.rc_at[n];
+
+    fake_us_tick += erase_fake.unit_us;
+    memset(ramdisk_block(erase_fake.disk, first_lba), 0xff, blocks * RAMDISK_BLOCK_SIZE);
+    *erased = blocks;
+    return PB_OK;
+}
+
+static void erase_fake_attach(struct fixture *f)
+{
+    memset(&erase_fake, 0, sizeof(erase_fake));
+    erase_fake.disk = f->disk;
+    assert_int_equal(bio_set_ios_erase(f->rw, erase_fake_unit), PB_OK);
+    assert_int_equal(bio_set_ios_erase(bio_get_part_by_uu(UU_RO), erase_fake_unit), PB_OK);
+    assert_int_equal(bio_set_ios_erase(bio_get_part_by_uu(UU_DISK), erase_fake_unit), PB_OK);
+}
+
+/* PART_ERASE is retired in 3.0.0 (command-mode.md 5.8, D-107): it answers
+ * NOT_SUPPORTED whatever the request is, also for a partition that can be
+ * erased, and nothing is erased */
+static void test_part_erase_is_retired(void **state)
 {
     struct pb_command_erase_part req = { .start_lba = 10, .block_count = 1 };
-    (void)state;
+    struct fixture *f = *state;
 
+    erase_fake_attach(f);
     memcpy(req.uuid, UU_MISSING, 16);
     host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    /* The ramdisk can't erase */
     memcpy(req.uuid, UU_RW, 16);
     host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    /* Before the partition */
-    req.start_lba = 9;
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    /* No blocks, what hosts older than 2.0 send (F-075): erases nothing, and
-     * the ramdisk still can't erase */
-    req.start_lba = 0;
     req.block_count = 0;
     host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
     run();
 
-    expect_result(-PB_RESULT_NOT_FOUND);
     expect_result(-PB_RESULT_NOT_SUPPORTED);
-    expect_result(-PB_RESULT_INVALID_ARGUMENT);
     expect_result(-PB_RESULT_NOT_SUPPORTED);
+    expect_result(-PB_RESULT_NOT_SUPPORTED);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 0);
+}
+
+static void erase_blocks_cmd(const unsigned char *uu, uint64_t first_block, uint32_t count)
+{
+    struct pb_command_part_erase_blocks req = { .first_block = first_block, .block_count = count };
+
+    memcpy(req.uuid, uu, 16);
+    host_cmd(PB_CMD_PART_ERASE_BLOCKS, &req, sizeof(req));
+}
+
+/* The count an OK result of PART_ERASE_BLOCKS carries */
+static void expect_erased(uint32_t count)
+{
+    const struct pb_result *r = expect_result(PB_RESULT_OK);
+    const struct pb_result_part_erase_blocks *result = (const void *)r->response;
+
+    assert_int_equal(result->block_count, count);
+}
+
+/* An error result carries no count */
+static void expect_not_erased(int code)
+{
+    const struct pb_result *r = expect_result(code);
+    const struct pb_result_part_erase_blocks *result = (const void *)r->response;
+
+    assert_int_equal(result->block_count, 0);
+}
+
+/* command-mode.md 5.3: a partition whose medium has no erase answers
+ * NOT_SUPPORTED, whatever is asked for: the ramdisk */
+static void test_part_erase_blocks_without_an_erase(void **state)
+{
+    (void)state;
+
+    erase_blocks_cmd(UU_MISSING, 0, 1);
+    erase_blocks_cmd(UU_RW, 0, 1);
+    erase_blocks_cmd(UU_RW, 0, 0);
+    erase_blocks_cmd(UU_RW, 20, 1);
+    run();
+    expect_not_erased(-PB_RESULT_NOT_FOUND);
+    expect_not_erased(-PB_RESULT_NOT_SUPPORTED);
+    expect_not_erased(-PB_RESULT_NOT_SUPPORTED);
+    expect_not_erased(-PB_RESULT_NOT_SUPPORTED);
     expect_end();
 }
 
-/* Erase needs WRITABLE (command-mode.md 5.3, F-188), the answer a stream
- * write gets. The ramdisk can't erase, so NOT_SUPPORTED says the flags let
- * the erase through */
-static void test_part_erase_needs_writable(void **state)
+/* command-mode.md 5.3: the first block is counted from the partition's
+ * first (10 for UU_RW), the device erases whole erase units and answers how
+ * many blocks they were. Here a medium with units of two blocks: blocks 2
+ * to 6 are units of 2, 2 and 1, and the blocks around them are as they were */
+static void test_part_erase_blocks(void **state)
 {
-    struct pb_command_erase_part req = { .start_lba = 30, .block_count = 1 };
-    bio_dev_t disk = bio_get_part_by_uu(UU_DISK);
-    (void)state;
+    struct fixture *f = *state;
 
+    erase_fake_attach(f);
+    erase_fake.unit = 2;
+    memset(ramdisk_block(f->disk, 10), 0x11, 20 * RAMDISK_BLOCK_SIZE);
+    erase_blocks_cmd(UU_RW, 2, 5);
+    /* The partition's last block */
+    erase_blocks_cmd(UU_RW, 19, 1);
+    run();
+    expect_erased(5);
+    expect_erased(1);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 4);
+    assert_int_equal(erase_fake.lba[0], 12);
+    assert_int_equal(erase_fake.count[0], 5);
+    assert_int_equal(erase_fake.lba[1], 14);
+    assert_int_equal(erase_fake.lba[2], 16);
+    assert_int_equal(erase_fake.count[2], 1);
+    assert_int_equal(erase_fake.lba[3], 29);
+    assert_int_equal(ramdisk_block(f->disk, 11)[RAMDISK_BLOCK_SIZE - 1], 0x11);
+    assert_int_equal(ramdisk_block(f->disk, 12)[0], 0xff);
+    assert_int_equal(ramdisk_block(f->disk, 16)[RAMDISK_BLOCK_SIZE - 1], 0xff);
+    assert_int_equal(ramdisk_block(f->disk, 17)[0], 0x11);
+    assert_int_equal(ramdisk_block(f->disk, 28)[RAMDISK_BLOCK_SIZE - 1], 0x11);
+    assert_int_equal(ramdisk_block(f->disk, 29)[0], 0xff);
+    assert_int_equal(ramdisk_block(f->disk, 30)[0], 0);
+}
+
+/* command-mode.md 5.3, 4.2: no blocks is OK and erases nothing; a range
+ * that isn't inside the partition is INVALID_ARGUMENT and erases nothing.
+ * The first block is 64 bits and isn't cut to 32 */
+static void test_part_erase_blocks_range(void **state)
+{
+    struct fixture *f = *state;
+
+    erase_fake_attach(f);
+    erase_blocks_cmd(UU_RW, 0, 0);
+    erase_blocks_cmd(UU_RW, 20, 0);
+    erase_blocks_cmd(UU_RW, 20, 1);
+    erase_blocks_cmd(UU_RW, 21, 0);
+    erase_blocks_cmd(UU_RW, 19, 2);
+    erase_blocks_cmd(UU_RW, 0, 21);
+    erase_blocks_cmd(UU_RW, 0, UINT32_MAX);
+    erase_blocks_cmd(UU_RW, UINT64_C(0x100000001), 1);
+    erase_blocks_cmd(UU_RW, UINT64_MAX, 1);
+    erase_blocks_cmd(UU_RW, UINT64_MAX, UINT32_MAX);
+    run();
+    expect_erased(0);
+    expect_erased(0);
+    for (int i = 0; i < 8; i++)
+        expect_not_erased(-PB_RESULT_INVALID_ARGUMENT);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 0);
+}
+
+/* command-mode.md 4.6: the erase stops when its time is up, a second here,
+ * and answers how far it came: the host asks again from there. The watchdog
+ * is kicked before each unit */
+static void test_part_erase_blocks_stops_when_its_time_is_up(void **state)
+{
+    struct fixture *f = *state;
+    unsigned int kicks = fake_wdog_kicks;
+
+    erase_fake_attach(f);
+    erase_fake.unit = 1;
+    erase_fake.unit_us = 400000;
+    erase_blocks_cmd(UU_RW, 0, 20);
+    erase_blocks_cmd(UU_RW, 3, 17);
+    run();
+    /* 0.4 s, 0.8 s and 1.2 s: the third unit ends after the second */
+    expect_erased(3);
+    expect_erased(3);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 6);
+    assert_int_equal(erase_fake.lba[3], 13);
+    assert_int_equal(erase_fake.count[3], 17);
+    for (unsigned int i = 0; i < 6; i++) {
+        assert_true(erase_fake.kicks[i] > kicks);
+        kicks = erase_fake.kicks[i];
+    }
+}
+
+/* command-mode.md 5.3: at least one unit, however long it takes: a unit
+ * that takes longer than the time is one a command */
+static void test_part_erase_blocks_erases_a_unit_at_least(void **state)
+{
+    struct fixture *f = *state;
+
+    erase_fake_attach(f);
+    erase_fake.unit = 4;
+    erase_fake.unit_us = 3000000;
+    erase_blocks_cmd(UU_RW, 0, 20);
+    run();
+    expect_erased(4);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 1);
+}
+
+/* command-mode.md 5.3: a failure leaves some of the blocks erased, and the
+ * answer carries no count. A range the medium's units can't cover is the
+ * driver's to say */
+static void test_part_erase_blocks_that_fails(void **state)
+{
+    struct fixture *f = *state;
+
+    erase_fake_attach(f);
+    erase_fake.unit = 2;
+    erase_fake.rc_at[1] = -PB_ERR_TIMEOUT;
+    erase_fake.rc_at[2] = -PB_ERR_PARAM;
+    erase_blocks_cmd(UU_RW, 0, 20);
+    erase_blocks_cmd(UU_RW, 5, 1);
+    run();
+    expect_not_erased(-PB_RESULT_TIMEOUT);
+    expect_not_erased(-PB_RESULT_INVALID_ARGUMENT);
+    expect_end();
+    assert_int_equal(erase_fake.calls, 3);
+    assert_int_equal(ramdisk_block(f->disk, 10)[0], 0xff);
+    assert_int_equal(ramdisk_block(f->disk, 12)[0], 0);
+}
+
+/* Erase needs WRITABLE (command-mode.md 5.3, F-188), the answer a stream
+ * write gets, before anything else is looked at */
+static void test_part_erase_blocks_needs_writable(void **state)
+{
+    struct fixture *f = *state;
+    bio_dev_t disk = bio_get_part_by_uu(UU_DISK);
+
+    erase_fake_attach(f);
     /* The device a partition table is on has only VISIBLE (F-265) */
     assert_true(disk >= 0);
     assert_int_equal(bio_set_flags(disk, BIO_FLAG_VISIBLE), PB_OK);
 
-    memcpy(req.uuid, UU_RO, 16);
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
+    erase_blocks_cmd(UU_RO, 0, 1);
+    erase_blocks_cmd(UU_RO, 0, 0);
     /* Refused before the range is checked */
-    req.start_lba = 0;
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    memcpy(req.uuid, UU_DISK, 16);
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    /* A count of 0 erases nothing and answers as it did (F-075), for any
-     * partition */
-    req.block_count = 0;
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
-    memcpy(req.uuid, UU_RW, 16);
-    req.start_lba = 10;
-    req.block_count = 1;
-    host_cmd(PB_CMD_PART_ERASE, &req, sizeof(req));
+    erase_blocks_cmd(UU_RO, 100, 1);
+    erase_blocks_cmd(UU_DISK, 0, 1);
+    erase_blocks_cmd(UU_RW, 0, 1);
     run();
 
-    expect_result(-PB_RESULT_IO_ERROR);
-    expect_result(-PB_RESULT_IO_ERROR);
-    expect_result(-PB_RESULT_IO_ERROR);
-    expect_result(-PB_RESULT_NOT_SUPPORTED);
-    expect_result(-PB_RESULT_NOT_SUPPORTED);
+    expect_not_erased(-PB_RESULT_IO_ERROR);
+    expect_not_erased(-PB_RESULT_IO_ERROR);
+    expect_not_erased(-PB_RESULT_IO_ERROR);
+    expect_not_erased(-PB_RESULT_IO_ERROR);
+    expect_erased(1);
     expect_end();
+    assert_int_equal(erase_fake.calls, 1);
 }
 
 static void stream_init(const unsigned char *uu)
@@ -2736,7 +2936,6 @@ static void test_hidden_partition(void **state)
 {
     struct fixture *f = *state;
     bio_dev_t hidden = bio_get_part_by_uu(UU_HIDDEN);
-    struct pb_command_erase_part erase = { .start_lba = 40, .block_count = 1 };
     struct pb_command_read_bpak bpak_read = { 0 };
     struct pb_command_boot_part boot = { 0 };
     struct pb_command_activate_part activate = { 0 };
@@ -2750,8 +2949,7 @@ static void test_hidden_partition(void **state)
     bpak_init_header((struct bpak_header *)ramdisk_block(f->disk, 50 - 8));
 
     stream_init(UU_HIDDEN);
-    memcpy(erase.uuid, UU_HIDDEN, 16);
-    host_cmd(PB_CMD_PART_ERASE, &erase, sizeof(erase));
+    erase_blocks_cmd(UU_HIDDEN, 0, 1);
     memcpy(verify.uuid, UU_HIDDEN, 16);
     host_cmd(PB_CMD_PART_VERIFY, &verify, sizeof(verify));
     memcpy(bpak_read.uuid, UU_HIDDEN, 16);
@@ -4700,7 +4898,7 @@ static const int8_t gate_open_results[PB_CMD_END] = {
     [PB_CMD_PART_VERIFY] = -PB_RESULT_NOT_FOUND,
     [PB_CMD_PART_ACTIVATE] = PB_RESULT_OK,
     [PB_CMD_PART_BPAK_READ] = -PB_RESULT_NOT_FOUND,
-    [PB_CMD_PART_ERASE] = -PB_RESULT_NOT_FOUND,
+    [PB_CMD_PART_ERASE] = -PB_RESULT_NOT_SUPPORTED,
     [PB_CMD_AUTHENTICATE] = -PB_RESULT_NOT_SUPPORTED,
     [PB_CMD_AUTH_SET_PASSWORD] = -PB_RESULT_NOT_SUPPORTED,
     [PB_CMD_STREAM_INITIALIZE] = -PB_RESULT_NOT_FOUND,
@@ -4715,6 +4913,7 @@ static const int8_t gate_open_results[PB_CMD_END] = {
     [PB_CMD_PART_RESIZE] = -PB_RESULT_NOT_SUPPORTED,
     [PB_CMD_BOOT_STATUS] = PB_RESULT_OK,
     [PB_CMD_LOG_READ] = PB_RESULT_OK,
+    [PB_CMD_PART_ERASE_BLOCKS] = -PB_RESULT_NOT_FOUND,
 };
 
 /* An open or authenticated session: what it got before F-275, in the same
@@ -4908,8 +5107,14 @@ int main(void)
         CM_TEST(test_part_verify_errors),
         CM_TEST(test_part_verify_small_partition),
         CM_TEST(test_part_verify_bpak_size_below_a_header),
-        CM_TEST(test_part_erase),
-        CM_TEST(test_part_erase_needs_writable),
+        CM_TEST(test_part_erase_is_retired),
+        CM_TEST(test_part_erase_blocks_without_an_erase),
+        CM_TEST(test_part_erase_blocks),
+        CM_TEST(test_part_erase_blocks_range),
+        CM_TEST(test_part_erase_blocks_stops_when_its_time_is_up),
+        CM_TEST(test_part_erase_blocks_erases_a_unit_at_least),
+        CM_TEST(test_part_erase_blocks_that_fails),
+        CM_TEST(test_part_erase_blocks_needs_writable),
         CM_TEST(test_hidden_partition),
         CM_TEST(test_stream),
         CM_TEST(test_stream_size_that_isnt_whole_blocks),

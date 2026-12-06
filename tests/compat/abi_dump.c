@@ -74,6 +74,7 @@ static void wire(void)
     VALUE(PB_CMD_BOOT_STATUS);
     VALUE(PB_CMD_LOG_READ);
     VALUE(PB_CMD_COMMAND_LIST);
+    VALUE(PB_CMD_PART_ERASE_BLOCKS);
     ID(PB_LOG_ID_PB);
     ID(PB_LOG_ID_LIST);
 
@@ -188,6 +189,14 @@ static void wire(void)
     FIELD(pb_command_erase_part, uuid);
     FIELD(pb_command_erase_part, start_lba);
     FIELD(pb_command_erase_part, block_count);
+
+    STRUCT(pb_command_part_erase_blocks);
+    FIELD(pb_command_part_erase_blocks, uuid);
+    FIELD(pb_command_part_erase_blocks, first_block);
+    FIELD(pb_command_part_erase_blocks, block_count);
+
+    STRUCT(pb_result_part_erase_blocks);
+    FIELD(pb_result_part_erase_blocks, block_count);
 
     STRUCT(pb_command_install_part_table);
     FIELD(pb_command_install_part_table, uu);
