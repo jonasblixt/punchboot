@@ -1022,9 +1022,9 @@ The review of `board.md` (its Open (1)):
   from `boot.md` 4.1, which D-039 had kept ("both"), and released pb's `get_in_mem_image()`
   doesn't come back.
 
-Why: the known boards have the header at the partition's end, so the second way had no user. Where a
-header sits is the format's (`boot.md` 4.4): a format with its header first says so itself, for
-every source. An address per entry with 0 for "not mapped" was the first proposal; the review's
+Why: the maintainer's boards have the header at the partition's end, so the second way had no user.
+Where a header sits is the format's (`boot.md` 4.4): a format with its header first says so itself,
+for every source. An address per entry with 0 for "not mapped" was the first proposal; the review's
 question (what would 0 mean for a header at the beginning) showed the sentinel's problem, flash can
 be mapped at 0, and an address per entry must agree with the entry's first block.
 
@@ -1042,7 +1042,7 @@ The review of `board.md` (4.1, 4.2):
 - A board sets up nothing for command mode. The platform does it: `plat_cm_init()`
   (`platform.md` 3.10), called at the start of `cm_run()`. Which of the SoC's ports is a Kconfig
   choice of the platform's. `cm_init()` leaves `struct board`, without a hook for the PCB in its
-  place: none of the known boards needs one.
+  place: none of the maintainer's boards needs one.
 - `cm_transport` leaves `struct board`. Command mode calls the transport's functions directly,
   and the build links one implementation: the USB class driver, or the host platform's socket.
 
@@ -1085,8 +1085,8 @@ The answers to what was asked:
 - **The rules for a task**: it returns quickly, takes no input from the host (only command
   mode's task reads the transport), stays inside the core's rules, and the core kicks the
   watchdog. Accepted.
-- **Latency**: a long command holds every other task off. Fine for now; nothing the known boards do
-  there is time critical.
+- **Latency**: a long command holds every other task off. Fine for now; nothing the maintainer's
+  boards do there is time critical.
 - **The link scripts keep the section**; no set-up function.
 - **The large change**, not only a replacement for `process`: command mode becomes a task.
 
@@ -1928,8 +1928,8 @@ had the Kconfig names.
 
 ## D-080: Kconfig by subject; a driver is offered where the SoC has it (2026-11-14)
 
-The Boot menu needs a clear separation of the policy, the handover and the delivery. Then everything
-in the review of the rest is fixed.
+The Boot menu needs a clear separation of the policy, the handover and the delivery. Then the rest
+of that review's comments are fixed.
 
 - **Headers in a menu** are `comment`s (`*** Handover ***`), not submenus, where a group has a
   few options; a switch with its own values is a `menuconfig` (ramoops).
