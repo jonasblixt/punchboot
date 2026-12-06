@@ -10,7 +10,8 @@ Where a decision is behind a line, the line names it: D-nnn, in `doc/decisions.m
 **The wire protocol and the bpak image format are compatible with every release from 1.0.0
 on** (D-008, D-018, D-035). A 3.0 host works with a 2.x or a 1.x device, and a released host
 with a 3.0 device. An image that a release accepted is accepted, with the exceptions under
-"Images that are refused now", each of which has its decision.
+"Images that are refused now", each of which has its decision. One command is the exception:
+the erase of a partition is replaced, see "Partitions" below (D-107).
 
 **The major version is for the porting API** (D-018): `struct board`, the platform's and the
 drivers' interfaces, and the build's options changed, so a board, a driver or a platform out of
@@ -43,8 +44,20 @@ Partitions:
 - A stream read or write whose offset isn't a multiple of the partition's block size answers
   `INVALID_ARGUMENT`. Before, the offset was rounded down to the start of its block without
   a word, and the data was read or written there (D-058).
-- An erase needs the partition to be writable, as a write does, and answers `IO_ERROR`
-  without. A count of 0 still erases nothing and answers OK.
+- A write erases what it writes, on a medium that has to be erased before it is written:
+  the RT1060 EVK's NOR, the only one in the tree. `part write` needs no `part erase` before
+  it, from any host. The NOR's own entry in the partition table has the erase flag now, as
+  its partitions have (D-107).
+- **The erase command is replaced** (D-107). `PART_ERASE` is retired: a 3.0 device answers
+  `NOT_SUPPORTED`, so a released host's `part erase` fails with "Not supported".
+  `PART_ERASE_BLOCKS` takes its place, and a 3.0 host's `part erase` sends only that: a
+  device before 3.0.0 answers `INVALID_COMMAND`, and the host says that the erase isn't
+  supported. This is the one command for which hosts and devices of 2.x and 3.x can't be
+  mixed. No product in the field has a medium that is erased, and a write needs no erase.
+- The new erase counts its first block from the partition's first block, erases for a second
+  at most and answers how many blocks it erased; the host asks again until the partition is
+  erased. It needs the partition to be writable, as a write does, and answers `IO_ERROR`
+  without. A count of 0 erases nothing and answers OK.
 - The device a partition table is on can't be written as a whole, with any kind of table: its
   partitions are written. On the RT1060 EVK that ends writes to its NOR outside the
   partitions.
