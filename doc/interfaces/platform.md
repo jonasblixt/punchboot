@@ -256,8 +256,9 @@ So `CONFIG_WATCHDOG_TIMEOUT` must be longer than each of these:
   or of command mode's buffer may wait more than half the watchdog (`imx_usdhc.h`, F-321).
 - From the kick before the jump to the next stage's first kick: BL31, a secure OS, the kernel up
   to its watchdog driver. Usually the longest; the product measures it.
-- Command mode's longest stretch without a kick: one chunk, as above, a board's command between
-  its own kicks, or an erase of the blocks one command names (`command-mode.md` 4.6).
+- Command mode's longest stretch without a kick: one chunk, as above (on a medium that is
+  erased, its erase and its write), a board's command between its own kicks, or one erase unit
+  of the medium (`command-mode.md` 4.6).
 
 The watchdog stays armed at the jump: the next stage takes it over.
 

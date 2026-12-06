@@ -401,8 +401,13 @@ The watchdog covers command mode's commands (`system.md` 5.4).
   kick is then one chunk on the slowest medium, as on the boot path, and not the longest
   command. The load of `boot part` and `boot bpak` is the boot path's (`boot.md` 4.2);
   `part verify` kicks per chunk it hashes, and a transfer while pb waits for it.
-- A named command kicks as it makes progress (5.6). An erase is as long as its
-  driver's erase of the blocks the host named; hosts erase in pieces.
+- A named command kicks as it makes progress (5.6).
+- **An erase** (`PART_ERASE_BLOCKS`, 5.3) kicks before each erase unit and stops when its time
+  is up: a second, or a quarter of the transfer timeout where that is less. It answers how far
+  it came. The longest time without a kick is one unit's erase, and the answer comes after
+  that time plus one unit at most. **Not yet in the code (F-476).**
+- **A write to a medium that is erased** erases the chunk's blocks first (`bio.md` 3.2): a
+  chunk there is its erase and its write. **Not yet in the code (F-475).**
 - While a command runs, no other task runs (`board.md` 4.5).
 
 **A host that stops in the middle of an exchange** (D-058). Without a timeout the device
@@ -412,11 +417,11 @@ unauthenticated host can do it (`AUTHENTICATE`, then no data).
 - A transfer inside a command has a timeout, `CONFIG_CM_TRANSFER_TIMEOUT`, 10 s like the
   hosts' own. pb kicks while it waits. When the time is up the session ends (3.1) and the
   transport is restarted, so the device is back at 2.2.
-- The caps carry pb's timeouts. `operation_timeout_ms` and `part_erase_timeout_ms` are in the
-  frozen layout and zero in every release before 3.0.0; a device fills them, and a host that
-  reads zero uses its own (F-226). `operation_timeout_ms` is `CONFIG_CM_TRANSFER_TIMEOUT`.
-  **Not yet in the code (F-375)**: `part_erase_timeout_ms` is zero, pb sets no bound on an
-  erase.
+- The caps carry pb's timeout. `operation_timeout_ms` is in the frozen layout and zero in
+  every release before 3.0.0; a device fills it with `CONFIG_CM_TRANSFER_TIMEOUT`, and a host
+  that reads zero uses its own (F-226). `part_erase_timeout_ms` is zero in every release and
+  reserved (D-107): an erase answers within the operation's timeout, so it has nothing to
+  say.
 
 ## 5. The commands
 
@@ -490,7 +495,7 @@ flags, which the board's partition table and the drivers set (`board.md` 2.4):
 | Flag       | For command mode                                                            |
 | ---------- | --------------------------------------------------------------------------- |
 | `VISIBLE`  | The partition exists for the host: it is in the table, and commands find it |
-| `WRITABLE` | `STREAM_WRITE_BUFFER` and `PART_ERASE` are allowed                          |
+| `WRITABLE` | `STREAM_WRITE_BUFFER` and `PART_ERASE_BLOCKS` are allowed                   |
 | `READABLE` | `STREAM_READ_BUFFER` is allowed                                             |
 | `BOOTABLE` | A candidate for `BOOT_PART` and `PART_ACTIVATE` (`boot.md` 6, 3.4)          |
 
@@ -512,17 +517,18 @@ can't hold a secret, pb's boot partitions and its A/B state. A read of any other
 `NOT_SUPPORTED` (D-092, F-083): every release answered `IO_ERROR`, which said nothing of why,
 and no board in the tree set the flag.
 
-| Command            | Means                                                            | Needs                  |
-| ------------------ | ---------------------------------------------------------------- | ---------------------- |
-| `PART_TBL_READ`    | The visible partitions: UUID, description, first and last block, |                        |
-|                    | block size, the flags' low byte                                  |                        |
-| `PART_TBL_INSTALL` | Writes a partition table to the device the command names: the    | A table the board gave |
-|                    | board's layout of that variant (`board.md` 2.4)                  |                        |
-| `PART_ERASE`       | Erases `block_count` blocks from `start_lba`                     | `WRITABLE`             |
-| `PART_VERIFY`      | Compares the SHA-256 of `size` bytes of the partition with the   |                        |
-|                    | host's                                                           |                        |
-| `PART_BPAK_READ`   | The bpak header in a partition's last 4 KiB, when it is a valid  |                        |
-|                    | one (5.9)                                                        |                        |
+| Command             | Means                                                            | Needs                  |
+| ------------------- | ---------------------------------------------------------------- | ---------------------- |
+| `PART_TBL_READ`     | The visible partitions: UUID, description, first and last block, |                        |
+|                     | block size, the flags' low byte                                  |                        |
+| `PART_TBL_INSTALL`  | Writes a partition table to the device the command names: the    | A table the board gave |
+|                     | board's layout of that variant (`board.md` 2.4)                  |                        |
+| `PART_ERASE_BLOCKS` | Erases blocks from `first_block` on, `block_count` at most, and  | `WRITABLE`             |
+|                     | answers how many                                                 |                        |
+| `PART_VERIFY`       | Compares the SHA-256 of `size` bytes of the partition with the   |                        |
+|                     | host's                                                           |                        |
+| `PART_BPAK_READ`    | The bpak header in a partition's last 4 KiB, when it is a valid  |                        |
+|                     | one (5.9)                                                        |                        |
 
 - **`PART_TBL_INSTALL`**: the new table is on the device when the command answers, and in
   effect after the reset (D-093). Until then the partitions are the ones pb started with.
@@ -531,10 +537,20 @@ and no board in the tree set the flag.
   device changes nothing. A failure may leave the device without a valid table; command mode
   still runs (`board.md` 2.1) and the install is run again. It isn't retired, whatever the comment in
   `cm_main.c` and F-032 say: `board.md` 2.1 and 2.4 rely on it.
-- **`PART_ERASE`**: `start_lba` is a block of the device the partition is on, as hosts send it
-  (the partition's first block from the table, plus what they erased already). The range lies
-  inside the partition, else `INVALID_ARGUMENT`. A count of 0 erases nothing and answers OK
-  (F-075, accepted: `system.md` 5.1). A failure leaves some of the blocks erased.
+- **`PART_ERASE_BLOCKS`** (D-107): how a host erases a partition, or a part of one, without
+  knowing the medium. A write needs no erase before it: the device erases what it writes
+  (5.4). **Not yet in the code (F-476).**
+  - `first_block` is counted from the partition's first block, in 64 bits. The range lies
+    inside the partition, else `INVALID_ARGUMENT`, and nothing is erased.
+  - The device erases whole erase units of the medium from `first_block` on, until the range
+    is erased or its time is up (4.6), and at least one. The answer's `block_count` is how
+    many blocks it erased. The host asks again from the next block until it has them all.
+    An OK that erased nothing where blocks were asked for is an error to the host.
+  - A range the medium's erase units can't cover exactly answers `INVALID_ARGUMENT`.
+  - A count of 0 erases nothing and answers OK with a count of 0, on a partition that can be
+    erased. A partition whose medium has no erase answers `NOT_SUPPORTED`, also then: MMC
+    and SD today.
+  - A failure leaves some of the blocks erased, and the answer carries no count.
 - **`PART_VERIFY`**: the bytes are the partition's first `size` bytes. With `bpak` set they
   are a bpak file's: the header from the partition's last 4 KiB, then `size` less 4 KiB from
   the start. `size` is any number of bytes inside the partition, at least 4 KiB with `bpak`,
@@ -567,6 +583,10 @@ host can send one while the other is written.
   `INVALID_ARGUMENT`. A write whose size isn't a multiple of the block writes its last block
   padded with zeros; a read sends `size` bytes. The range lies inside the partition.
 - **A write is the buffer's bytes**, whatever filled it. The host fills it first.
+- **A write needs no erase before it** (D-107): on a medium that is erased the device erases
+  the blocks a write covers, then writes them (`bio.md` 3.2). A host that erases first, as
+  the users of released hosts did, gets the same bytes written. **Not yet in the code
+  (F-475).**
 - **A write that fails** marks the stream failed and leaves what it wrote. Writing a partition
   isn't atomic, and nothing is verified when it is written: what a partition holds is input
   to the boot, which verifies it (`security.md` 3).
@@ -677,8 +697,8 @@ old hosts' cases are in `compatibility.md`.
 
 ### 5.8 Retired and reserved
 
-Two commands answer `NOT_SUPPORTED`, behind the gate, in every release from 1.0.0 on. Their
-slots are never reused (`compatibility.md`, F-032).
+Three commands answer `NOT_SUPPORTED`, behind the gate: two in every release from 1.0.0 on,
+`PART_ERASE` from 3.0.0. Their slots are never reused (`compatibility.md`, F-032).
 
 - `PART_RESIZE` was retired before 1.0.0: the partition table's variants replaced it
   (`board.md` 2.4).
@@ -687,6 +707,11 @@ slots are never reused (`compatibility.md`, F-032).
   2.0.0 it is behind the gate. Implementing it is on the roadmap (2026-11-12,
   `roadmap.md`): it is written here and in `board.md` 4.4 first, with a decision entry, and
   where the secret is kept is the board's.
+
+- `PART_ERASE` is retired in 3.0.0 (D-107): `PART_ERASE_BLOCKS` replaces it (5.3). It erased
+  the blocks a host named in one call of the driver, however many, without a kick, and its
+  first block was the parent device's, in 32 bits. A released host's `part erase` gets
+  `NOT_SUPPORTED`. **Not yet in the code (F-476).**
 
 A command is retired, never removed: its handler answers `NOT_SUPPORTED`, and a decision entry
 says why.
@@ -789,6 +814,10 @@ release, each for a rule of `security.md`, named in D-058:
 - A failed authentication is answered a second later (3.3).
 - A build with authentication and no method doesn't build (3.2).
 
+And one that isn't security's, with its own decision (D-107): `PART_ERASE` answers
+`NOT_SUPPORTED`, and a write erases what it writes (5.3, 5.4, 5.8). No product in the field
+has a medium that is erased.
+
 ## 8. Review checklist
 
 For a change to command mode, a new command or a new method:
@@ -815,5 +844,6 @@ For a change to command mode, a new command or a new method:
 
 | Finding | What                                                                                 |
 | ------- | ------------------------------------------------------------------------------------ |
-| F-375   | The caps' erase timeout (4.6)                                                        |
+| F-475   | A write erases what it writes (4.6, 5.4)                                             |
+| F-476   | `PART_ERASE_BLOCKS`, and `PART_ERASE` retired (4.6, 5.3, 5.8)                        |
 | F-226   | The host uses the caps' timeouts (4.6)                                               |

@@ -1,6 +1,6 @@
 # The block device contract
 
-**State: reviewed (2026-11-12), D-064, D-067 to D-070, D-073, D-093.** Level 3
+**State: reviewed (2026-11-12), D-064, D-067 to D-070, D-073, D-093, D-107.** Level 3
 (`process.md`).
 
 What a block device is in pb (`include/pb/bio.h`, `src/bio.c`): what the boot, command mode, a
@@ -25,9 +25,8 @@ text:
 |      | its device is refused, as released (3.1)                                     |
 | 3    | An installed table is in effect after the reset. One that changed the        |
 |      | partitions locks their writes and erases until then (4, D-093)               |
-| 4    | `bio_write()` is to erase what it writes where the flag is set. A future     |
-|      | task: the erase blocks' accounting is designed first (3.3, `roadmap.md`).    |
-|      | Until then the writer erases, as released                                    |
+| 4    | `bio_write()` erases what it writes where the flag is set (3.2, 3.3,         |
+|      | D-107). A driver's erase is one erase unit a call (3.6)                      |
 | 5    | A device is left as it is at the jump, nothing in flight (5)                 |
 | 6    | `bio_erase()` counts blocks, not bytes (3.3)                                 |
 |      | `bio_write()` is optional, whatever the flags say (3.2)                      |
@@ -204,7 +203,8 @@ Writes `length` bytes of `buf` from block `lba` on.
   again. There is no cache to flush.
 - **A write that fails** leaves any of the blocks written, in any order. Writing isn't atomic;
   what needs it writes two copies (`boot.md` 3.7).
-- **It doesn't erase**, today: 3.3.
+- **It erases what it writes** on a device with `ERASE_BEFORE_WRITE` (3.3, D-107): the blocks
+  the write covers, the last one whole, then it writes them. **Not yet in the code (F-475).**
 - A length of 0, the buffer and the limit as for a read.
 - `-PB_ERR_NOT_SUPPORTED`: the device has no write.
 - `-PB_ERR_STATE`: a partition whose table an install changed, until the reset (section 4).
@@ -229,9 +229,14 @@ them).
   larger units uses one only where the range covers it whole.
 - **What an erased block reads as** isn't promised. A user that needs zeros writes them.
 - **A count of 0** is `PB_OK`, and the driver isn't called.
-- **Time**: the driver's header says how long a block's erase takes at most
-  (`drivers.md` 3). Erasing is the slow operation of a medium that has it; its caller erases
-  in pieces (`command-mode.md` 4.6).
+- **A range the medium's erase units can't cover exactly** answers `-PB_ERR_PARAM`, and
+  nothing is erased: a device's block is its medium's smallest erase unit (2.3), so on the
+  media pb has every range of blocks can be.
+- **Time**: the driver's header says how long an erase unit takes at most (`drivers.md` 3).
+  Erasing is the slow operation of a medium that has it. `bio_erase()` erases all the blocks
+  it is given, unit after unit, and kicks nothing: it is for a caller with a few blocks. A
+  caller that owns the time erases a unit at a time (3.6), as command mode does
+  (`command-mode.md` 4.6).
 - A failure leaves some of the blocks erased.
 - `-PB_ERR_STATE`: as for a write (3.2).
 
@@ -239,13 +244,19 @@ them).
 it is written (NOR). It means: a write stores the bytes it is given only on blocks that have
 been erased since they were last written.
 
-- **Today the writer erases**, as in every release: `bio_write()` doesn't. A host sees the
-  flag and erases (`part erase`, then the write), the A/B state erases its block before each
-  write. A user in pb that writes any device (a policy's state, a board) checks the flag.
-- **`bio_write()` is to do it** (D-067): on a device with the flag a write erases what it
-  writes, and no user has to know the medium. A future task, not designed here: the erase
-  blocks' accounting comes first (`roadmap.md`). What it must keep: a host that erases before
-  it writes, as every released host does where the flag is set, still gets its bytes written.
+- **`bio_write()` erases** (D-067, D-107): on a device with the flag a write erases the
+  blocks it covers and then writes them, so no user has to know the medium: a host, a
+  policy's state, a board. **Not yet in the code (F-475)**: today the writer erases, as in
+  every release.
+- **Exactly the blocks it writes**, as an erase (above): a larger erase unit only where the
+  write covers it whole. A last block the core pads is written whole (3.2), so it is erased
+  whole.
+- **No check for blocks that are blank.** A user that erases first, as the users of released
+  hosts did, gets its bytes written; its blocks are erased twice.
+- **Time**: a write there is its erase and its write. A chunk is sized by both
+  (`drivers.md` 3, `command-mode.md` 4.6); the board's buffer and watchdog fit the medium.
+- **A write that fails** may leave blocks erased and not written (3.2).
+- A device with the flag and no erase is written as it is.
 
 ### 3.4 Function : bio_write_done() [optional]
 
@@ -278,6 +289,28 @@ Writes the board's layout of that variant to the device (`board.md` 2.4,
 `command-mode.md` 5.3). The new table is in effect after the reset (section 4). The callback
 is the partition table's, set on the device the table is on
 (`bio_set_install_partition_cb()`). Without one: `-PB_ERR_NOT_SUPPORTED`.
+
+### 3.6 Function : bio_erase_unit() [optional]
+
+**Not yet in the code (F-475).**
+
+```
+Argument : bio_dev_t dev, lba_t first_lba, size_t count, size_t *erased
+Return   : int, PB_OK or -PB_ERR_*
+```
+
+Erases one erase unit of the medium: the largest that starts at `first_lba` and that `count`
+blocks cover whole. `*erased` is how many blocks that was, 1 to `count`. For a caller that
+owns the time: it erases a range unit by unit, and between two it kicks the watchdog, looks
+at the clock or answers a host (`command-mode.md` 4.6).
+
+- The device, the range, a count of 0 (PB_OK, `*erased` is 0) and the errors are
+  `bio_erase()`'s (3.3). `*erased` is 0 after an error.
+- **The driver's callback is this function** (`bio_erase_t`, `bio_set_ios_erase()`): one
+  unit a call, `lba` the parent's, `count` never 0. It knows the medium's units and their
+  times; no caller does. A driver that answers PB_OK with no blocks, or with more than it
+  was asked for, is refused by the core with `-PB_ERR_IO`.
+- `-PB_ERR_PARAM`: no erase unit starts at `first_lba` and fits `count`.
 
 ## 4. Partition tables
 
@@ -344,9 +377,8 @@ For a product in the field (D-008, `system.md` 5.1):
   `compatibility.md`: `abi.txt` holds the values).
 - What the partition table's read reports for a partition: the first and the last block on
   its parent, the block size.
-- A host that erases a device with `ERASE_BEFORE_WRITE` and then writes it gets its bytes
-  written, also when `bio_write()` erases by itself one day (3.3). That a write doesn't erase
-  is not fixed (D-067).
+- A write to a device with `ERASE_BEFORE_WRITE` stores its bytes, whatever the blocks held
+  (3.3, D-107), from 3.0.0 on. A host that erases first and then writes gets them written too.
 - An eMMC's boot partition becomes the ROM's choice when a stream that wrote it is finalized
   (3.4), not before.
 - The devices' and the partitions' UUIDs are the board's (`board.md` 8).
@@ -364,7 +396,10 @@ For a new storage driver or partition table, and for a change to one or to `bio`
 - [ ] The callbacks take whole blocks, read and write exactly `length` bytes of the buffer,
       and split what the controller can't take at once.
 - [ ] When a write returns PB_OK the data is on the medium.
-- [ ] An erase erases exactly the blocks named; the header gives its time per block.
+- [ ] An erase erases one unit, never a block outside the range, and says how many blocks it
+      was; the header gives each unit's time.
+- [ ] On a medium that is erased, the board's chunk (its buffer) fits the watchdog and the
+      host's timeout with the erase counted (3.3).
 - [ ] The header says what the driver leaves behind (section 5) and what it changes for good.
 - [ ] A user takes the block size from `bio_block_size()`, checks every result, and uses
       nothing of a failed read. One that lists the devices skips the handles that aren't one.
@@ -470,4 +505,7 @@ flash can't be made to fail a read: they skip that case.
 
 ## 9. Not yet in the code
 
-Nothing: the contract is in the code (2026-11-16).
+| Finding | What                                                                  |
+| ------- | --------------------------------------------------------------------- |
+| F-475   | A write erases what it writes; a driver's erase is one unit (3.2,     |
+|         | 3.3, 3.6)                                                             |

@@ -133,8 +133,9 @@ order is the core's (D-027), the fuses the platform's.
 **5.1 Compatibility** (`principles.md` 3, D-008). Old hosts work with new devices and new hosts
 with old devices. Every image a release accepted is accepted. What a product in the field relies
 on doesn't change in an update (`compatibility.md`, "Fixed elsewhere"). The floor is the 1.0.0
-release: hosts and firmware from v1.0.0 on. Only security comes before it. F-075 (v2.0.0 changed
-erase for 1.x hosts) is accepted, no product used it.
+release: hosts and firmware from v1.0.0 on. Only security comes before it. Erase is the one
+exception, twice, and no product used it: F-075 (v2.0.0 changed erase for 1.x hosts) is
+accepted, and 3.0.0 replaces the erase command (D-107).
 
 **5.2 Only verified images run** (`security.md`).
 

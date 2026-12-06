@@ -2458,3 +2458,57 @@ Compatibility: the generic handover was never released. Released pb (`armv7m_bar
 passed nothing, and an image that ignores its registers keeps working. From 3.0.0 the block's
 header, its tags, each entry's layout and the registers are fixed like the wire, entries only
 appended to (`boot.md` 7).
+
+## D-107: A write erases what it writes; the erase command is replaced (2026-12-06)
+
+From the review of 3.0.0, on what the caps' `part_erase_timeout_ms` should mean (F-375). The
+question behind it: a host had to know the medium to erase it, how large an erase unit is, how
+long it takes, how many blocks fit a command, and it guessed (64 blocks). And erasing before
+every write was the host's and the user's to remember.
+
+- **`bio_write()` erases** what it writes on a device with `ERASE_BEFORE_WRITE` (`bio.md` 3.2,
+  3.3). This is D-067's task, designed here. It erases exactly the blocks it writes, with a
+  larger erase unit only where the write covers it whole. No check for blocks that are blank,
+  and no capability that says so: a host that still erases first gets its bytes written, the
+  blocks are erased twice.
+- **The A/B state's own erase goes**: its write does it (`bio.md` 3.3).
+- **A driver's erase is one erase unit a call**: the largest that starts at the block it is
+  given and that the count covers whole, and it says how many blocks that was. So the caller
+  owns the time, as `drivers.md` 3 has it for a chunk, and no caller knows the medium's units.
+  `bio_erase()` erases all the blocks it is given, `bio_erase_unit()` one unit.
+- **`PART_ERASE` is retired** and answers `NOT_SUPPORTED`. **`PART_ERASE_BLOCKS` replaces it**
+  (`command-mode.md` 5.3): the partition, a first block counted from the partition's first, in
+  64 bits, and a count. The device erases whole units until a second has passed, at least
+  one, kicks the watchdog before each, and answers how many blocks it erased. The host asks
+  again from there. A host then erases any medium without knowing it, and shows its progress.
+- **The caps' `part_erase_timeout_ms` stays zero and is reserved.** An erase command answers
+  within `operation_timeout_ms`, so the field has nothing to say.
+- **The host's `part erase` sends the new command only.** `part write` is as it was: it never
+  erased.
+
+Not taken: a flag in `PART_ERASE`'s reserved bytes that asks for the count, with the old
+meaning without it. Additive, but it keeps a command that erases for as long as the host
+names blocks, without a kick, and its two warts: a first block of the parent device in 32
+bits (F-055, F-401), and a count of 0 (F-075). Telling the host the medium's erase unit and
+its time in the partition table's entry was not taken either: each new medium would give the
+numbers another meaning, and the device would have to check them all the same.
+
+Why a new command and not a new meaning for the old one: every mix of an old and a new side
+then fails with an answer that says so. Nothing is erased in another place, and nothing is
+half erased with a host that believes it is done.
+
+Compatibility: an exception to D-008 that isn't security's, the second one for erase
+(`system.md` 5.1, F-075). No product in the field has a medium that is erased: the FlexSPI
+NOR on the RT1060 EVK is the only driver with an erase, in every release.
+
+- A released host and a 3.0.0 device: `part erase` answers `NOT_SUPPORTED`. `part write`
+  works, and no longer needs the erase.
+- A 3.0.0 host and a released device: `part erase` answers `INVALID_COMMAND`, which the host
+  reports as not supported. A released device with a NOR doesn't erase when it writes, so it
+  needs a host of its own release to be written.
+- The bytes: `PB_CMD_PART_ERASE` keeps its number and `struct pb_command_erase_part` its
+  layout, both stay in `abi.txt`. The new command is appended.
+- The transcripts' two erase steps (`partitions`) are not replayed: the file is as it was
+  recorded, and `test_transcripts.py` names the steps and this decision.
+- `bio_erase_t` is the porting API, which may change in 3.0.0 (D-018): an out-of-tree driver
+  with an erase changes its callback (`guides/migration-3.0.md` 17).

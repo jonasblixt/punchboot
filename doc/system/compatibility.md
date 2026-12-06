@@ -46,7 +46,9 @@ anything that writes or reads images.
 - **Capabilities**: `PB_CMD_DEVICE_READ_CAPS` is the only negotiation. New capabilities go in its
   `rz[18]`. The host must handle zero (an old device) for every caps field, including today's.
 - **Retiring a command** (F-032): the handler may answer `-PB_RESULT_NOT_SUPPORTED`, but the enum
-  slot stays forever and is never reused. Prefer keeping the handler.
+  slot stays forever and is never reused. Prefer keeping the handler. `PB_CMD_PART_ERASE` is
+  retired in 3.0.0 and `PB_CMD_PART_ERASE_BLOCKS` replaces it, an exception to the rule with its
+  own decision (D-107): no product in the field has a medium that is erased.
 - The device side must keep accepting what released hosts send, and the host side must keep
   understanding what released devices send. Both directions count.
 
@@ -111,7 +113,7 @@ the same way. New images that old firmware can't read are fine only if they are 
   methods, and the USB interface hosts find the device by (`command-mode.md` 7).
 - The USB device as hosts and operating systems find it, with Microsoft's descriptors, and
   that no empty packet ends a transfer (`usb.md` 6).
-- Block devices: that a host which erases before it writes keeps working, and when an eMMC's
+- Block devices: that a write to a medium that is erased stores its bytes, and when an eMMC's
   boot partition becomes the ROM's choice (`bio.md` 6).
 - The digests and the device identity's MD5, whichever backend computes them (`crypto.md` 7).
 
@@ -141,8 +143,9 @@ the same way. New images that old firmware can't read are fine only if they are 
   and what each call returned, recorded once from the host of that time against pb-host
   (`PB_RECORD_TRANSCRIPTS=1`) and never changed: the first ones are from the 2.x C host library.
   A fake device serves them to the current host, which must send the same bytes and return the
-  same values. The CI `compat` job fails if a transcript is changed or deleted. To cover more,
-  add a scenario. Transfer sizes inside a segment are not recorded (a socket is a byte stream);
+  same values. The two erase steps of `partitions` are not replayed (D-107): the host no longer
+  sends that command. The CI `compat` job fails if a transcript is changed or deleted. To cover
+  more, add a scenario. Transfer sizes inside a segment are not recorded (a socket is a byte stream);
   over USB they matter where a transfer ends in a short packet.
 - **Released hosts against the current device** (old host → new device, roadmap guard 3).
   `scripts/ci/old-hosts.sh` installs punchboot 2.3.0, 2.7.0 and 2.7.1 from PyPI, each pinned by
