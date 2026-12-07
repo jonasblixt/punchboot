@@ -298,6 +298,9 @@ What this contract keeps for it:
   it reads the first part (4.4).
 - **Every exchange ends with a result**, and the last result is the command's verdict.
 - One exchange at a time. The device reads the next command when the last result is sent.
+- The command's 512 bytes are zeroed before each frame is read. A frame of fewer bytes is the
+  transport's error and ends the session (`usb.md` 2.3); nothing of the frame before it is
+  ever run with one.
 
 ### 4.2 Host input
 
