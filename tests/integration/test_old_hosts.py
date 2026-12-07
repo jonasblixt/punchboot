@@ -21,7 +21,14 @@ import subprocess
 
 import pytest
 
-from .pbtest import REPO_ROOT, SYSTEM_A_UUID, SYSTEM_B_UUID, Device
+from .pbtest import (
+    NOR_LOADED_OFFSET,
+    NOR_LOADED_UUID,
+    REPO_ROOT,
+    SYSTEM_A_UUID,
+    SYSTEM_B_UUID,
+    Device,
+)
 
 OLD_HOSTS = [pathlib.Path(p) for p in os.environ.get("PB_OLD_HOSTS", "").split(":") if p]
 
@@ -85,6 +92,23 @@ def test_part_write_and_verify(
 
     result = run(old_host, device, "part", "verify", str(other), str(SYSTEM_B_UUID))
     assert result.returncode != 0
+
+
+def test_part_erase_is_refused(old_host: pathlib.Path, nor_device: Device) -> None:
+    """A released host's erase is the retired PART_ERASE (D-107, compatibility.md).
+
+    The device answers NOT_SUPPORTED and erases nothing: a write erases what
+    it writes, so a released host that writes needs no erase.
+    """
+    data = bytes((i * 13 + 1) & 0xFF for i in range(4096))
+    nor_device.write_nor(NOR_LOADED_OFFSET, data)
+
+    result = run(old_host, nor_device, "part", "erase", str(NOR_LOADED_UUID))
+
+    assert result.returncode != 0
+    # "Not supported" from 2.7.1, "Command not supported" before it
+    assert "not supported" in result.stderr.lower()
+    assert nor_device.read_nor(NOR_LOADED_OFFSET, len(data)) == data
 
 
 def test_board_and_boot_status(old_host: pathlib.Path, device: Device) -> None:
