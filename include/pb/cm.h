@@ -63,8 +63,8 @@ int cm_transport_write(const void *buf, size_t length);
 int cm_transport_complete(void);
 
 /**
- * The device leaves: on USB the controller is stopped. Before a jump and
- * before a reset.
+ * The device leaves: on USB the controller is stopped. Before a jump, before
+ * a reset, and before the transport is restarted.
  */
 int cm_transport_disconnect(void);
 
@@ -80,9 +80,11 @@ int cm_transport_disconnect(void);
  * inside the call, its transfers with a timeout.
  *
  * @return PB_OK to be called again. An error ends the loop of the tasks and
- *         pb resets: the set up failed, no host came in time, a command
- *         asked for the reset, or a boot the host started returned after the
- *         transport's disconnect
+ *         pb resets: the set up failed, the transport couldn't be started or
+ *         restarted, no host came in time, 16 starts of the transport in a
+ *         row got no command, a command asked for the reset, or a boot the
+ *         host started returned after the transport's disconnect or couldn't
+ *         disconnect
  */
 int cm_main_task(void);
 

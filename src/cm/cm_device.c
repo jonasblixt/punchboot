@@ -37,7 +37,9 @@ int cm_cmd_log_read(void)
     bfr = cm_buffer_take(0);
 
     /* Nothing may print between here and the read: a new line in a full
-     * RAM log moves the oldest byte */
+     * RAM log moves the oldest byte. The positions are compared as numbers,
+     * which is wrong once a log's head has wrapped: after 4 GiB of log in
+     * one power cycle */
     head = src->head();
     oldest = head - src->length();
     position = MAX(log_cmd->position, oldest);
@@ -100,15 +102,13 @@ int cm_cmd_read_caps(void)
 /* DEVICE_IDENTIFIER_READ: the board's name and the device's UUID */
 int cm_cmd_device_identifier_read(void)
 {
-    int rc = PB_OK;
-
     LOG_DBG("Read identifier");
     /* Its own, zeroed: the reserved bytes are zero, and nothing of the
      * buffers is sent before authentication (command-mode.md 4.3) */
     struct pb_result_device_identifier ident = { 0 };
     memcpy(ident.board_id, cm_cfg->name, strlen(cm_cfg->name));
     memcpy(ident.device_uuid, cm_device_uu, 16);
-    pb_wire_init_result2(&cm_result, cm_error_to_wire(rc), &ident, sizeof(ident));
+    pb_wire_init_result2(&cm_result, PB_RESULT_OK, &ident, sizeof(ident));
 
-    return rc;
+    return PB_OK;
 }

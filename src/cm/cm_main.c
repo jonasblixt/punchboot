@@ -419,7 +419,7 @@ static int pb_command_parse(void)
     }
 
     if (!pb_wire_valid_command(&cm_cmd)) {
-        LOG_ERR("Invalid command: %i\n", cm_cmd.command);
+        LOG_ERR("Invalid command: %i", cm_cmd.command);
         pb_wire_init_result(&cm_result, -PB_RESULT_INVALID_COMMAND);
         goto err_out;
     }
@@ -590,7 +590,7 @@ static struct pb_timeout ready_timeout;
  * never be started or a complete() that fails at once, was restarted every
  * round for ever, with the watchdog kicked. After this many starts without a
  * command it is a transport that doesn't start, a failure of the set up's
- * step 5 (2.1): no command mode, and pb resets. A host that unplugs is one
+ * step 6 (2.1): no command mode, and pb resets. A host that unplugs is one
  * start; the next host's first command starts the count again.
  */
 #define CM_STARTS_WITHOUT_A_COMMAND_MAX 16

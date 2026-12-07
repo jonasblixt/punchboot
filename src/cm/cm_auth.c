@@ -155,7 +155,7 @@ static void auth_failed_wait(unsigned int arrived)
 
 int cm_cmd_auth(void)
 {
-    int rc = -PB_ERR_NOT_IMPLEMENTED;
+    int rc = -PB_ERR_NOT_SUPPORTED;
 
 #if defined(CONFIG_CM_AUTH_PASSWORD) || defined(CONFIG_CM_AUTH_TOKEN)
     struct pb_command_authenticate *auth_cmd = (struct pb_command_authenticate *)cm_cmd.request;

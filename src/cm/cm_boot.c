@@ -116,7 +116,7 @@ int cm_cmd_boot_status(void)
 
     pb_wire_init_result2(&cm_result, PB_RESULT_OK, &boot_result, sizeof(boot_result));
 
-    return PB_RESULT_OK;
+    return PB_OK;
 }
 
 /* BOOT_PART: the boot from a partition, which sends its result itself */

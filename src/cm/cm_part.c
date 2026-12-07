@@ -57,10 +57,12 @@ bool cm_part_hidden(const uuid_t uu)
 
 static bio_dev_t cm_part_by_uu(const uuid_t uu)
 {
-    if (cm_part_hidden(uu))
+    bio_dev_t dev = bio_get_part_by_uu(uu);
+
+    if (dev >= 0 && !(bio_get_flags(dev) & BIO_FLAG_VISIBLE))
         return -PB_ERR_NOT_FOUND;
 
-    return bio_get_part_by_uu(uu);
+    return dev;
 }
 
 int cm_cmd_bpak_read(void)
@@ -177,7 +179,7 @@ int cm_cmd_stream_read(void)
     struct pb_command_stream_read_buffer *stream_read =
         (struct pb_command_stream_read_buffer *)cm_cmd.request;
 
-    LOG_DBG("Stream read %u, %" PRIu64 ", %i",
+    LOG_DBG("Stream read %u, %" PRIu64 ", %" PRIu32,
             stream_read->buffer_id,
             stream_read->offset,
             stream_read->size);
@@ -230,7 +232,7 @@ static int stream_write(void)
     struct pb_command_stream_write_buffer *stream_write =
         (struct pb_command_stream_write_buffer *)cm_cmd.request;
 
-    LOG_DBG("Stream write %u, %" PRIu64 ", %i",
+    LOG_DBG("Stream write %u, %" PRIu64 ", %" PRIu32,
             stream_write->buffer_id,
             stream_write->offset,
             stream_write->size);
@@ -581,7 +583,7 @@ int cm_cmd_part_tbl_read(void)
     }
 
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
-    return PB_RESULT_OK;
+    return PB_OK;
 }
 
 int cm_cmd_stream_init(void)
@@ -598,7 +600,7 @@ int cm_cmd_stream_init(void)
         return block_dev;
     }
 
-    pb_wire_init_result(&cm_result, 0);
+    pb_wire_init_result(&cm_result, PB_RESULT_OK);
     return PB_OK;
 }
 
@@ -607,7 +609,7 @@ static int stream_prep_buffer(void)
     struct pb_command_stream_prepare_buffer *stream_prep =
         (struct pb_command_stream_prepare_buffer *)cm_cmd.request;
 
-    LOG_DBG("Stream prep %u, %i", stream_prep->size, stream_prep->id);
+    LOG_DBG("Stream prep %" PRIu32 ", %u", stream_prep->size, stream_prep->id);
 
     /* Hosts send the data whatever the first result says: it is read and
      * dropped, and the second result has the refusal (command-mode.md 4.4) */
