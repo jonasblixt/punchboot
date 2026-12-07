@@ -44,6 +44,13 @@ Partitions:
 - A stream read or write whose offset isn't a multiple of the partition's block size answers
   `INVALID_ARGUMENT`. Before, the offset was rounded down to the start of its block without
   a word, and the data was read or written there (D-058).
+- A stream write writes only what the host sent: at most the bytes of that buffer's last
+  `STREAM_PREPARE_BUFFER` in the session, and only while no other command used the buffer
+  since (an authentication, a named command, a list, a log, `part verify`, a read). Anything
+  else answers `INVALID_ARGUMENT` and writes nothing. Before, a write wrote whatever the
+  buffer held, also what another command or an earlier session had left there. Released
+  hosts send a buffer before every write of it and write what they sent: nothing changes for
+  them (D-108).
 - A write erases what it writes, on a medium that has to be erased before it is written:
   the RT1060 EVK's NOR, the only one in the tree. `part write` needs no `part erase` before
   it, from any host. The NOR's own entry in the partition table has the erase flag now, as
