@@ -127,13 +127,16 @@ def test_board_response_fits_the_hosts_buffer(device: Device) -> None:
         assert wire.command(PB_CMD_BOOTLOADER_VERSION_READ) == 0
 
 
-def test_board_command_writes_nothing_past_its_request(device: Device) -> None:
-    # command-mode.md 5.6 (F-413): the request is the host's, read into the command
-    # buffer, the stream's buffer 0. The host board's test-command put a NUL
-    # after the request, a byte past a 1024-byte one: what the buffer held
-    # there was gone
+def test_board_command_takes_the_buffer(device: Device) -> None:
+    # command-mode.md 4.3, 5.6 (D-108): the request is the host's, read into the
+    # stream's buffer 0, which is then the command's and no longer what the
+    # host prepared. A write of it is refused, so a request never reaches a
+    # partition, and the buffer is the host's again when it is sent again.
+    # Until D-108 the write wrote the request over the prepared bytes (and a
+    # byte past it, F-413)
     data = b"\xa5" * STREAM_BUFFER_SIZE
     request = b"x" * 1024
+    before = device.read_blocks(READABLE_LBA, len(data) // BLOCK_SIZE)
     with device.wire() as wire:
         assert stream_init(wire, READABLE_UUID) == 0
         assert stream_prepare(wire, 0, data) == 0
@@ -146,10 +149,19 @@ def test_board_command_writes_nothing_past_its_request(device: Device) -> None:
         assert code == 0
         assert wire.recv(size) == b"Hello test-command: " + request + b"\n"
         assert wire.result() == 0
+        assert stream_write(wire, 0, 0, len(data)) == -PB_RESULT_INVALID_ARGUMENT
+        assert stream_write(wire, 0, 0, 1) == -PB_RESULT_INVALID_ARGUMENT
+
+    assert device.read_blocks(READABLE_LBA, len(data) // BLOCK_SIZE) == before
+
+    with device.wire() as wire:
+        assert stream_init(wire, READABLE_UUID) == 0
+        # The last session's prepare isn't this one's
+        assert stream_write(wire, 0, 0, len(data)) == -PB_RESULT_INVALID_ARGUMENT
+        assert stream_prepare(wire, 0, data) == 0
         assert stream_write(wire, 0, 0, len(data)) == 0
 
-    written = device.read_blocks(READABLE_LBA, len(data) // BLOCK_SIZE)
-    assert written == request + data[len(request) :]
+    assert device.read_blocks(READABLE_LBA, len(data) // BLOCK_SIZE) == data
 
 
 def test_board_status(device: Device) -> None:

@@ -28,8 +28,14 @@ bool cm_authenticated = false;
  * the room of every command that needs some. They are all the memory command
  * mode has for data, CM_BUF_SIZE each and one array: a handler gets one from
  * cm_buffer_take() and never names the array.
+ *
+ * A buffer has one owner at a time. cm_buffer_sent[] is how many bytes of
+ * each the host sent with STREAM_PREPARE_BUFFER in this session, with no
+ * other use of the buffer since: what a stream write may write, and nothing
+ * else of a buffer is ever written. The bytes themselves aren't cleared.
  */
 static uint8_t cm_buffer[CM_BUFFERS][CM_BUF_SIZE] __section(".no_init") __aligned(4096);
+static size_t cm_buffer_sent[CM_BUFFERS];
 
 /* What the handlers put in the buffers without a check at run time fits a
  * build's buffers: the 1024 bytes of AUTHENTICATE and of a board's request
@@ -137,14 +143,33 @@ void cm_request_reset_on_success(void)
  * without authentication and without a stream (5.4).
  */
 
-/* A buffer, for the command that runs to fill and use as its own */
+/* A buffer, for the command that runs to fill and use as its own. What the
+ * host sent into it is gone: a stream write of it needs it sent again */
 uint8_t *cm_buffer_take(unsigned int id)
 {
+    cm_buffer_sent[id] = 0;
     return cm_buffer[id];
+}
+
+/* STREAM_PREPARE_BUFFER read 'size' bytes from the host into a buffer it
+ * took: they are the host's until the buffer is taken again */
+void cm_buffer_host_sent(unsigned int id, size_t size)
+{
+    cm_buffer_sent[id] = size;
+}
+
+/* The first 'size' bytes the host sent into a buffer, for a stream write.
+ * NULL when it sent fewer in this session, or the buffer was used since */
+const uint8_t *cm_buffer_host_data(unsigned int id, size_t size)
+{
+    return (size <= cm_buffer_sent[id]) ? cm_buffer[id] : NULL;
 }
 
 static void cm_session_end(void)
 {
+    /* What a host sent is its session's (command-mode.md 3.1) */
+    memset(cm_buffer_sent, 0, sizeof(cm_buffer_sent));
+
 #ifdef CONFIG_CM_AUTH
     cm_authenticated = false;
 #else

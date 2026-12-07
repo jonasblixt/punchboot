@@ -50,6 +50,8 @@ extern bool cm_leave_requested;
 
 /* The buffers (cm_main.c, command-mode.md 4.3): 'id' is below CM_BUFFERS */
 uint8_t *cm_buffer_take(unsigned int id);
+void cm_buffer_host_sent(unsigned int id, size_t size);
+const uint8_t *cm_buffer_host_data(unsigned int id, size_t size);
 
 /* The transfers (cm_main.c, command-mode.md 4.4, 4.6) */
 int cm_error_to_wire(int error_code);

@@ -119,10 +119,10 @@ int cm_cmd_bpak_read(void)
     return rc;
 }
 
-/* Validates a stream read/write request and returns the buffer and the
- * first block to transfer */
-static int
-stream_check(uint8_t buffer_id, uint32_t size, uint64_t offset, uint8_t **bfr, lba_t *start_lba)
+/* Validates a stream read/write request and returns the first block to
+ * transfer. The buffer is the caller's to get: a read takes it, a write
+ * writes what the host sent into it (command-mode.md 4.3) */
+static int stream_check(uint8_t buffer_id, uint32_t size, uint64_t offset, lba_t *start_lba)
 {
     if (buffer_id >= CM_BUFFERS || size > CM_BUF_SIZE) {
         LOG_ERR("Invalid buffer %u or size %u", buffer_id, size);
@@ -153,7 +153,6 @@ stream_check(uint8_t buffer_id, uint32_t size, uint64_t offset, uint8_t **bfr, l
         return -PB_ERR_PARAM;
     }
 
-    *bfr = cm_buffer_take(buffer_id);
     *start_lba = (lba_t)lba;
     return PB_OK;
 }
@@ -199,11 +198,13 @@ int cm_cmd_stream_read(void)
     uint8_t *bfr;
     lba_t start_lba;
 
-    rc = stream_check(
-        stream_read->buffer_id, stream_read->size, stream_read->offset, &bfr, &start_lba);
+    rc = stream_check(stream_read->buffer_id, stream_read->size, stream_read->offset, &start_lba);
 
     if (rc != PB_OK)
         return rc;
+
+    /* The buffer holds the partition's bytes after this, not the host's */
+    bfr = cm_buffer_take(stream_read->buffer_id);
 
     LOG_DBG("Reading %u bytes at lba offset %u", stream_read->size, start_lba);
 
@@ -246,14 +247,27 @@ static int stream_write(void)
         return rc;
     }
 
-    uint8_t *bfr;
+    const uint8_t *bfr;
     lba_t start_lba;
 
-    rc = stream_check(
-        stream_write->buffer_id, stream_write->size, stream_write->offset, &bfr, &start_lba);
+    rc =
+        stream_check(stream_write->buffer_id, stream_write->size, stream_write->offset, &start_lba);
 
     if (rc != PB_OK)
         return rc;
+
+    /* Only what the host sent into this buffer in this session, with no
+     * other use of the buffer since (command-mode.md 5.4, D-108): never what
+     * another command or another session left there */
+    bfr = cm_buffer_host_data(stream_write->buffer_id, stream_write->size);
+
+    if (bfr == NULL) {
+        LOG_ERR("Buffer %u doesn't hold %" PRIu32 " bytes from the host",
+                stream_write->buffer_id,
+                stream_write->size);
+        pb_wire_init_result(&cm_result, -PB_RESULT_INVALID_ARGUMENT);
+        return -PB_ERR_PARAM;
+    }
 
     LOG_DBG("Writing %u bytes to lba offset %u", stream_write->size, start_lba);
 
@@ -597,7 +611,13 @@ static int stream_prep_buffer(void)
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
     cm_write(&cm_result, sizeof(cm_result));
 
-    return cm_read(cm_buffer_take(stream_prep->id), stream_prep->size);
+    /* The buffer is the host's when all of the data arrived */
+    int rc = cm_read(cm_buffer_take(stream_prep->id), stream_prep->size);
+
+    if (rc == PB_OK)
+        cm_buffer_host_sent(stream_prep->id, stream_prep->size);
+
+    return rc;
 }
 
 int cm_cmd_stream_final(void)

@@ -4573,8 +4573,11 @@ static void test_session_survives_failures(void **state)
     /* A token that doesn't verify */
     host_auth(PB_AUTH_ASYM_TOKEN, bad_token, sizeof(bad_token), KEY_ID);
     host_cmd(PB_CMD_PART_TBL_READ, NULL, 0);
-    /* Authenticated again, the stream is still there */
+    /* Authenticated again, the stream is still there. The buffer isn't the
+     * host's any more: the board command took it (command-mode.md 4.3) */
     host_auth_token();
+    stream_write(1, sizeof(data), 0);
+    stream_prepare(1, sizeof(data), data);
     stream_write(1, sizeof(data), 0);
     host_cmd(PB_CMD_STREAM_FINALIZE, NULL, 0);
     host_lost(-PB_ERR_IO);
@@ -4595,12 +4598,15 @@ static void test_session_survives_failures(void **state)
     expect_result(-PB_RESULT_NOT_AUTHENTICATED);
     expect_result(PB_RESULT_OK); /* auth */
     expect_result(PB_RESULT_OK);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT); /* write */
+    expect_result(PB_RESULT_OK); /* prepare */
+    expect_result(PB_RESULT_OK);
     expect_result(PB_RESULT_OK); /* write */
-    expect_result(PB_RESULT_OK); /* finalize */
+    expect_result(PB_RESULT_OK); /* finalize: a write failed */
     /* The next host */
     expect_result(-PB_RESULT_NOT_AUTHENTICATED);
     expect_end();
-    assert_int_equal(write_done_calls, 1);
+    assert_int_equal(write_done_calls, 0);
     assert_memory_equal(ramdisk_block(f->disk, RW_FIRST_LBA), data, sizeof(data));
 }
 
@@ -4823,6 +4829,215 @@ enum gate_session {
     GATE_REFUSED, /* Locked, not authenticated */
     GATE_REFUSED_UNKNOWN, /* The life cycle can't be read, not authenticated */
 };
+
+/*
+ * A write writes what the host sent (command-mode.md 5.4, D-108): at most
+ * the bytes of the buffer's last STREAM_PREPARE_BUFFER in this session. A
+ * buffer the host didn't fill and a size above what it sent are
+ * INVALID_ARGUMENT, with nothing written. One prepare serves several
+ * writes, and a write of nothing is one of nothing, as before.
+ */
+static void test_stream_write_writes_what_the_host_sent(void **state)
+{
+    struct fixture *f = *state;
+    uint8_t *part = ramdisk_block(f->disk, RW_FIRST_LBA);
+    uint8_t untouched[RAMDISK_BLOCK_SIZE];
+    uint8_t data[RAMDISK_BLOCK_SIZE];
+    uint8_t half[RAMDISK_BLOCK_SIZE] = { 0 };
+
+    memset(part, 0x11, 4 * RAMDISK_BLOCK_SIZE);
+    memset(untouched, 0x11, sizeof(untouched));
+    memset(data, 0x5a, sizeof(data));
+    memset(half, 0x5a, sizeof(half) / 2);
+
+    stream_init(UU_RW);
+    /* Nothing sent: the buffers hold what the last test left */
+    stream_write(0, RAMDISK_BLOCK_SIZE, 0);
+    stream_write(1, 1, 0);
+    stream_write(1, 0, 0);
+    stream_prepare(0, sizeof(data), data);
+    /* More than was sent, and the buffer that wasn't sent */
+    stream_write(0, sizeof(data) + 1, 0);
+    stream_write(0, 2 * sizeof(data), 0);
+    stream_write(1, sizeof(data), 0);
+    /* What was sent, and less of it, from the one prepare */
+    stream_write(0, sizeof(data), RAMDISK_BLOCK_SIZE);
+    stream_write(0, sizeof(data) / 2, 2 * RAMDISK_BLOCK_SIZE);
+    /* A new prepare of fewer bytes: the bytes of the last one count */
+    stream_prepare(0, sizeof(data) / 2, data);
+    stream_write(0, sizeof(data), 3 * RAMDISK_BLOCK_SIZE);
+    run();
+
+    expect_result(PB_RESULT_OK); /* init */
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(PB_RESULT_OK); /* nothing */
+    expect_result(PB_RESULT_OK); /* prepare */
+    expect_result(PB_RESULT_OK);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(PB_RESULT_OK); /* write */
+    expect_result(PB_RESULT_OK); /* write, half */
+    expect_result(PB_RESULT_OK); /* prepare */
+    expect_result(PB_RESULT_OK);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_end();
+    assert_memory_equal(part, untouched, sizeof(untouched));
+    assert_memory_equal(part + RAMDISK_BLOCK_SIZE, data, sizeof(data));
+    assert_memory_equal(part + 2 * RAMDISK_BLOCK_SIZE, half, sizeof(half));
+    assert_memory_equal(part + 3 * RAMDISK_BLOCK_SIZE, untouched, sizeof(untouched));
+}
+
+/* What a host sent is its session's (command-mode.md 3.1, 4.3): the next
+ * host selects a partition and has nothing a write could write */
+static void test_session_buffers_end_with_the_transport(void **state)
+{
+    struct fixture *f = *state;
+    uint8_t before[RAMDISK_BLOCK_SIZE];
+    uint8_t data[RAMDISK_BLOCK_SIZE];
+
+    memset(data, 0xc3, sizeof(data));
+    memcpy(before, ramdisk_block(f->disk, RW_FIRST_LBA), sizeof(before));
+
+    stream_init(UU_RW);
+    stream_prepare(0, sizeof(data), data);
+    stream_prepare(1, sizeof(data), data);
+    host_lost(-PB_ERR_IO);
+    stream_init(UU_RW);
+    stream_write(0, sizeof(data), 0);
+    stream_write(1, sizeof(data), 0);
+    run();
+
+    expect_result(PB_RESULT_OK); /* init */
+    expect_result(PB_RESULT_OK); /* prepare */
+    expect_result(PB_RESULT_OK);
+    expect_result(PB_RESULT_OK); /* prepare */
+    expect_result(PB_RESULT_OK);
+    /* The next host */
+    expect_result(PB_RESULT_OK); /* init */
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_end();
+    assert_memory_equal(ramdisk_block(f->disk, RW_FIRST_LBA), before, sizeof(before));
+}
+
+/* The commands that use a buffer between a host's prepare and its write */
+enum buffer_use {
+    USE_NOTHING,
+    USE_REFUSED_AUTH,
+    USE_REFUSED_PREPARE,
+    USE_AUTH,
+    USE_NAMED_COMMAND,
+    USE_COMMAND_LIST,
+    USE_BOARD_STATUS,
+    USE_LOG_READ,
+    USE_PART_TABLE,
+    USE_STREAM_READ,
+    USE_END,
+};
+
+/*
+ * Both buffers are sent, the command runs, both are written: the last two
+ * results are the writes', whatever the command answered. A write that is
+ * refused leaves its block as it was.
+ */
+static void buffers_after(struct fixture *f, enum buffer_use use, bool first, bool second)
+{
+    uint8_t *part = ramdisk_block(f->disk, RW_FIRST_LBA);
+    uint8_t untouched[RAMDISK_BLOCK_SIZE];
+    uint8_t data[RAMDISK_BLOCK_SIZE];
+    uint8_t request[1024] = "hello";
+    static const uint8_t too_large[BUF_SIZE + 1];
+    struct pb_command_board board = { .command = BOARD_ECHO,
+                                      .request_size = 5,
+                                      .response_buffer_size = HOST_RESPONSE_SIZE };
+    struct pb_command_authenticate no_method = { .method = 0xee, .size = 2, .key_id = KEY_ID };
+    const struct pb_result *r;
+
+    clear_transport();
+    memset(part, 0x11, 2 * RAMDISK_BLOCK_SIZE);
+    memset(untouched, 0x11, sizeof(untouched));
+    memset(data, 0x5a, sizeof(data));
+
+    stream_init(UU_RW);
+    stream_prepare(0, sizeof(data), data);
+    stream_prepare(1, sizeof(data), data);
+
+    switch (use) {
+    case USE_REFUSED_AUTH:
+        host_cmd(PB_CMD_AUTHENTICATE, &no_method, sizeof(no_method));
+        break;
+    case USE_REFUSED_PREPARE:
+        stream_prepare(0, sizeof(too_large), too_large);
+        break;
+    case USE_AUTH:
+        host_auth_token();
+        break;
+    case USE_NAMED_COMMAND:
+        host_cmd(PB_CMD_BOARD_COMMAND, &board, sizeof(board));
+        host_send(request, sizeof(request));
+        break;
+    case USE_COMMAND_LIST:
+        host_cmd(PB_CMD_COMMAND_LIST, NULL, 0);
+        break;
+    case USE_BOARD_STATUS:
+        host_cmd(PB_CMD_BOARD_STATUS_READ, NULL, 0);
+        break;
+    case USE_LOG_READ:
+        host_log_read(0, 16);
+        break;
+    case USE_PART_TABLE:
+        host_cmd(PB_CMD_PART_TBL_READ, NULL, 0);
+        break;
+    case USE_STREAM_READ:
+        stream_read(0, RAMDISK_BLOCK_SIZE, 0);
+        break;
+    default:
+        break;
+    }
+
+    stream_write(0, sizeof(data), 0);
+    stream_write(1, sizeof(data), RAMDISK_BLOCK_SIZE);
+    run();
+
+    assert_true(t.out_len >= 2 * sizeof(*r));
+    r = (const struct pb_result *)&t.out[t.out_len - 2 * sizeof(*r)];
+    assert_int_equal(r[0].magic, PB_WIRE_MAGIC);
+    assert_int_equal(r[1].magic, PB_WIRE_MAGIC);
+    assert_int_equal(r[0].result_code, first ? PB_RESULT_OK : -PB_RESULT_INVALID_ARGUMENT);
+    assert_int_equal(r[1].result_code, second ? PB_RESULT_OK : -PB_RESULT_INVALID_ARGUMENT);
+    assert_memory_equal(part, first ? data : untouched, sizeof(data));
+    assert_memory_equal(part + RAMDISK_BLOCK_SIZE, second ? data : untouched, sizeof(data));
+}
+
+/*
+ * A buffer has one owner at a time (command-mode.md 4.3, D-108): a command
+ * that uses a buffer takes it from the host, and a write of it is refused
+ * until it is sent again. So a write never writes what another command
+ * left in a buffer: a token, a named command's request, a partition's
+ * bytes. A command that is refused before it uses a buffer takes none.
+ */
+static void test_stream_write_after_another_use_of_the_buffer(void **state)
+{
+    struct fixture *f = *state;
+
+    ramlog_init();
+    ramlog_puts("a line for the log's read");
+
+    buffers_after(f, USE_NOTHING, true, true);
+    buffers_after(f, USE_REFUSED_AUTH, true, true);
+    buffers_after(f, USE_REFUSED_PREPARE, true, true);
+    /* The data of an authentication and a list are read into the first */
+    buffers_after(f, USE_AUTH, false, true);
+    buffers_after(f, USE_COMMAND_LIST, false, true);
+    buffers_after(f, USE_BOARD_STATUS, false, true);
+    buffers_after(f, USE_LOG_READ, false, true);
+    buffers_after(f, USE_STREAM_READ, false, true);
+    /* A named command's request and its response, a table in the two */
+    buffers_after(f, USE_NAMED_COMMAND, false, false);
+    buffers_after(f, USE_PART_TABLE, false, false);
+}
 
 #define WRONG_MAGIC 0x30424c50 /* 'PBL0' with its bytes the other way round */
 
@@ -5155,6 +5370,9 @@ int main(void)
         CM_TEST(test_transfer_timeout_read),
         CM_TEST(test_transfer_timeout_write),
         CM_TEST(test_session_stream_ends_with_the_transport),
+        CM_TEST(test_session_buffers_end_with_the_transport),
+        CM_TEST(test_stream_write_writes_what_the_host_sent),
+        CM_TEST(test_stream_write_after_another_use_of_the_buffer),
         CM_TEST(test_session_survives_failures),
         CM_TEST(test_log_read),
         CM_TEST(test_log_read_wrapped),
