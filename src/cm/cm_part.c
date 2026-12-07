@@ -20,19 +20,15 @@
 #include <uuid.h>
 
 /*
- * PART_VERIFY and PART_BPAK_READ read the partition into two buffers of
- * their own: the stream's two keep what the host put there (command-mode.md
- * 5.3). Two, since the hash of one chunk runs while the next is read. Each
- * is a quarter of a stream buffer, and at least a bpak header and a block
- * of any device.
+ * PART_VERIFY and PART_BPAK_READ read the partition through the stream's
+ * buffers, which are all the memory command mode has for data (command-mode.md
+ * 4.3, D-108): they take them, so a write after them needs its buffer sent
+ * again. A buffer holds a bpak header and a block of any device.
  */
-#define CM_MAX(a, b) (((a) > (b)) ? (a) : (b))
-#define CM_PART_BUF_SIZE \
-    CM_MAX(CM_BUF_SIZE / 4, CM_MAX(sizeof(struct bpak_header), CONFIG_BIO_MAX_BLOCK_SIZE))
-
-static uint8_t part_buffer_0[CM_PART_BUF_SIZE] __section(".no_init") __aligned(4096);
-static uint8_t part_buffer_1[CM_PART_BUF_SIZE] __section(".no_init") __aligned(4096);
-static uint8_t *const part_buffer[2] = { part_buffer_0, part_buffer_1 };
+_Static_assert(CM_BUF_SIZE >= sizeof(struct bpak_header),
+               "CONFIG_CM_BUF_SIZE_KiB: below a bpak header");
+_Static_assert(CM_BUF_SIZE >= CONFIG_BIO_MAX_BLOCK_SIZE,
+               "CONFIG_CM_BUF_SIZE_KiB: below CONFIG_BIO_MAX_BLOCK_SIZE");
 
 static bio_dev_t block_dev;
 /* Whether a write in the current stream succeeded, and whether one failed */
@@ -94,14 +90,16 @@ int cm_cmd_bpak_read(void)
 
     LOG_DBG("Reading bpak header at lba %i", header_lba);
 
-    rc = bio_read(dev, header_lba, sizeof(struct bpak_header), part_buffer[0]);
+    uint8_t *bfr = cm_buffer_take(0);
+
+    rc = bio_read(dev, header_lba, sizeof(struct bpak_header), bfr);
 
     if (rc != PB_OK) {
         pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
         return rc;
     }
 
-    rc = bpak_valid_header((struct bpak_header *)part_buffer[0]);
+    rc = bpak_valid_header((struct bpak_header *)bfr);
 
     /* bpak's code is logged here, as bpak's: the command's error is pb's */
     if (rc != BPAK_OK) {
@@ -113,7 +111,7 @@ int cm_cmd_bpak_read(void)
     pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
     cm_write(&cm_result, sizeof(cm_result));
 
-    rc = cm_write(part_buffer[0], sizeof(struct bpak_header));
+    rc = cm_write(bfr, sizeof(struct bpak_header));
 
     pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
     return rc;
@@ -320,20 +318,24 @@ int cm_cmd_part_verify(void)
         return rc;
     }
 
+    /* Both of the stream's buffers: the hash of one chunk runs while the
+     * next is read into the other */
+    uint8_t *const bfr[CM_BUFFERS] = { cm_buffer_take(0), cm_buffer_take(1) };
+
     if (verify_cmd->bpak) {
         LOG_DBG("Bpak header");
 
         lba_t header_lba =
             bio_get_no_of_blocks(dev) - (sizeof(struct bpak_header) / bio_block_size(dev));
 
-        rc = bio_read(dev, header_lba, sizeof(struct bpak_header), part_buffer[buffer_id]);
+        rc = bio_read(dev, header_lba, sizeof(struct bpak_header), bfr[buffer_id]);
 
         if (rc != PB_OK) {
             pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
             return rc;
         }
 
-        rc = hash_update_async(part_buffer[buffer_id], sizeof(struct bpak_header));
+        rc = hash_update_async(bfr[buffer_id], sizeof(struct bpak_header));
 
         if (rc != PB_OK) {
             pb_wire_init_result(&cm_result, -PB_RESULT_PART_VERIFY_FAILED);
@@ -350,14 +352,14 @@ int cm_cmd_part_verify(void)
     /* A chunk is whole blocks of the device, so that the next one starts on
      * a block. At least one: no device has a block above
      * CONFIG_BIO_MAX_BLOCK_SIZE (bio.md 2.3) */
-    chunk_max = CM_PART_BUF_SIZE - (CM_PART_BUF_SIZE % (size_t)bio_block_size(dev));
+    chunk_max = CM_BUF_SIZE - (CM_BUF_SIZE % (size_t)bio_block_size(dev));
 
     while (bytes_to_verify) {
         chunk_len = bytes_to_verify > chunk_max ? chunk_max : bytes_to_verify;
 
         buffer_id = !buffer_id;
 
-        rc = bio_read(dev, lba_offset, chunk_len, part_buffer[buffer_id]);
+        rc = bio_read(dev, lba_offset, chunk_len, bfr[buffer_id]);
 
         if (rc != PB_OK) {
             LOG_ERR("read error");
@@ -365,7 +367,7 @@ int cm_cmd_part_verify(void)
             break;
         }
 
-        rc = hash_update_async(part_buffer[buffer_id], chunk_len);
+        rc = hash_update_async(bfr[buffer_id], chunk_len);
 
         if (rc != PB_OK) {
             LOG_ERR("Hash update error");

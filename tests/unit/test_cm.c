@@ -3082,9 +3082,11 @@ static void test_part_verify_size_that_isnt_whole_blocks_last_byte(void **state)
     expect_end();
 }
 
-/* PART_VERIFY changes nothing, the stream neither (command-mode.md 5.3,
+/* PART_VERIFY leaves the stream on its partition (command-mode.md 5.3,
  * F-186): a write after a verify of another partition, and after one that
- * found none, goes to the stream's partition */
+ * found none, goes to the stream's partition. A verify takes the buffers
+ * (4.3), so the first write's buffer is sent after it; one that found no
+ * partition took none */
 static void test_part_verify_keeps_the_stream(void **state)
 {
     struct fixture *f = *state;
@@ -3098,8 +3100,8 @@ static void test_part_verify_keeps_the_stream(void **state)
     memcpy(missing.uuid, UU_MISSING, 16);
 
     stream_init(UU_RW);
-    stream_prepare(0, sizeof(data), data);
     host_cmd(PB_CMD_PART_VERIFY, &verify, sizeof(verify));
+    stream_prepare(0, sizeof(data), data);
     stream_write(0, sizeof(data), 0);
     host_cmd(PB_CMD_PART_VERIFY, &missing, sizeof(missing));
     stream_write(0, sizeof(data), RAMDISK_BLOCK_SIZE);
@@ -3117,60 +3119,6 @@ static void test_part_verify_keeps_the_stream(void **state)
     expect_end();
     assert_memory_equal(ramdisk_block(f->disk, RW_FIRST_LBA), data, sizeof(data));
     assert_memory_equal(ramdisk_block(f->disk, RW_FIRST_LBA + 1), data, sizeof(data));
-}
-
-/* PART_VERIFY and PART_BPAK_READ leave the stream's buffers alone
- * (command-mode.md 5.3, F-365): what a host prepared is what a write after
- * them puts on the partition, and not the bytes they read. Both buffers,
- * since a verify of more than a chunk reads into two. */
-static void test_part_verify_and_bpak_read_keep_the_buffers(void **state)
-{
-    struct fixture *f = *state;
-    uint8_t *part = ramdisk_block(f->disk, RW_FIRST_LBA);
-    const size_t part_size = RW_BLOCKS * RAMDISK_BLOCK_SIZE;
-    struct bpak_header *hdr = (struct bpak_header *)ramdisk_block(f->disk, RW_FIRST_LBA + 12);
-    static uint8_t first[BUF_SIZE];
-    static uint8_t second[BUF_SIZE];
-    static uint8_t image[sizeof(struct bpak_header) + 1024];
-    struct pb_command_read_bpak bpak_read = { 0 };
-
-    for (size_t i = 0; i < part_size; i++)
-        part[i] = (uint8_t)(i * 13 + 1);
-    bpak_init_header(hdr);
-    memset(first, 0xa5, sizeof(first));
-    memset(second, 0x5a, sizeof(second));
-    memcpy(image, hdr, sizeof(*hdr));
-    memcpy(image + sizeof(*hdr), part, 1024);
-    memcpy(bpak_read.uuid, UU_RW, 16);
-
-    struct pb_command_verify_part verify = verify_req(BUF_SIZE + 1024, false, part);
-    struct pb_command_verify_part verify_bpak = verify_req(sizeof(image), true, image);
-
-    stream_init(UU_RW);
-    stream_prepare(0, sizeof(first), first);
-    stream_prepare(1, sizeof(second), second);
-    host_cmd(PB_CMD_PART_VERIFY, &verify, sizeof(verify));
-    host_cmd(PB_CMD_PART_VERIFY, &verify_bpak, sizeof(verify_bpak));
-    host_cmd(PB_CMD_PART_BPAK_READ, &bpak_read, sizeof(bpak_read));
-    stream_write(0, sizeof(first), 0);
-    stream_write(1, sizeof(second), sizeof(first));
-    run();
-
-    expect_result(PB_RESULT_OK); /* init */
-    expect_result(PB_RESULT_OK); /* prepare */
-    expect_result(PB_RESULT_OK);
-    expect_result(PB_RESULT_OK); /* prepare */
-    expect_result(PB_RESULT_OK);
-    expect_result(PB_RESULT_OK); /* verify */
-    expect_result(PB_RESULT_OK); /* verify, bpak */
-    expect_result(PB_RESULT_OK); /* bpak read */
-    expect_data(sizeof(struct bpak_header));
-    expect_result(PB_RESULT_OK);
-    expect_result(PB_RESULT_OK); /* write */
-    expect_result(PB_RESULT_OK); /* write */
-    expect_end();
-    assert_memory_equal(part, first, sizeof(first));
-    assert_memory_equal(part + sizeof(first), second, sizeof(second));
 }
 
 /* F-287: a STREAM_PREPARE_BUFFER of size 0, accepted or refused, asks the
@@ -4927,6 +4875,8 @@ enum buffer_use {
     USE_NOTHING,
     USE_REFUSED_AUTH,
     USE_REFUSED_PREPARE,
+    USE_REFUSED_VERIFY,
+    USE_REFUSED_BPAK_READ,
     USE_AUTH,
     USE_NAMED_COMMAND,
     USE_COMMAND_LIST,
@@ -4934,7 +4884,8 @@ enum buffer_use {
     USE_LOG_READ,
     USE_PART_TABLE,
     USE_STREAM_READ,
-    USE_END,
+    USE_VERIFY,
+    USE_BPAK_READ,
 };
 
 /*
@@ -4953,10 +4904,14 @@ static void buffers_after(struct fixture *f, enum buffer_use use, bool first, bo
                                       .request_size = 5,
                                       .response_buffer_size = HOST_RESPONSE_SIZE };
     struct pb_command_authenticate no_method = { .method = 0xee, .size = 2, .key_id = KEY_ID };
+    struct pb_command_read_bpak bpak_read = { 0 };
+    struct pb_command_verify_part verify;
     const struct pb_result *r;
 
     clear_transport();
     memset(part, 0x11, 2 * RAMDISK_BLOCK_SIZE);
+    verify = verify_req(RAMDISK_BLOCK_SIZE, false, part);
+    memcpy(bpak_read.uuid, UU_RW, 16);
     memset(untouched, 0x11, sizeof(untouched));
     memset(data, 0x5a, sizeof(data));
 
@@ -4993,6 +4948,20 @@ static void buffers_after(struct fixture *f, enum buffer_use use, bool first, bo
     case USE_STREAM_READ:
         stream_read(0, RAMDISK_BLOCK_SIZE, 0);
         break;
+    case USE_REFUSED_VERIFY:
+        memcpy(verify.uuid, UU_MISSING, 16);
+        host_cmd(PB_CMD_PART_VERIFY, &verify, sizeof(verify));
+        break;
+    case USE_VERIFY:
+        host_cmd(PB_CMD_PART_VERIFY, &verify, sizeof(verify));
+        break;
+    case USE_REFUSED_BPAK_READ:
+        memcpy(bpak_read.uuid, UU_MISSING, 16);
+        host_cmd(PB_CMD_PART_BPAK_READ, &bpak_read, sizeof(bpak_read));
+        break;
+    case USE_BPAK_READ:
+        host_cmd(PB_CMD_PART_BPAK_READ, &bpak_read, sizeof(bpak_read));
+        break;
     default:
         break;
     }
@@ -5017,6 +4986,9 @@ static void buffers_after(struct fixture *f, enum buffer_use use, bool first, bo
  * until it is sent again. So a write never writes what another command
  * left in a buffer: a token, a named command's request, a partition's
  * bytes. A command that is refused before it uses a buffer takes none.
+ * PART_VERIFY and PART_BPAK_READ have no buffers of their own (5.3): until
+ * D-108 a write after them wrote the bytes they read, or with F-365 the
+ * prepared ones.
  */
 static void test_stream_write_after_another_use_of_the_buffer(void **state)
 {
@@ -5028,15 +5000,21 @@ static void test_stream_write_after_another_use_of_the_buffer(void **state)
     buffers_after(f, USE_NOTHING, true, true);
     buffers_after(f, USE_REFUSED_AUTH, true, true);
     buffers_after(f, USE_REFUSED_PREPARE, true, true);
+    buffers_after(f, USE_REFUSED_VERIFY, true, true);
+    buffers_after(f, USE_REFUSED_BPAK_READ, true, true);
     /* The data of an authentication and a list are read into the first */
     buffers_after(f, USE_AUTH, false, true);
     buffers_after(f, USE_COMMAND_LIST, false, true);
     buffers_after(f, USE_BOARD_STATUS, false, true);
     buffers_after(f, USE_LOG_READ, false, true);
     buffers_after(f, USE_STREAM_READ, false, true);
+    /* A bpak header's read, also of a partition that has none */
+    buffers_after(f, USE_BPAK_READ, false, true);
     /* A named command's request and its response, a table in the two */
     buffers_after(f, USE_NAMED_COMMAND, false, false);
     buffers_after(f, USE_PART_TABLE, false, false);
+    /* A verify reads into the two in turn, and takes both for any size */
+    buffers_after(f, USE_VERIFY, false, false);
 }
 
 #define WRONG_MAGIC 0x30424c50 /* 'PBL0' with its bytes the other way round */
@@ -5336,7 +5314,6 @@ int main(void)
         CM_TEST(test_part_verify_size_that_isnt_whole_blocks),
         CM_TEST(test_part_verify_size_that_isnt_whole_blocks_last_byte),
         CM_TEST(test_part_verify_keeps_the_stream),
-        CM_TEST(test_part_verify_and_bpak_read_keep_the_buffers),
         CM_TEST(test_stream_prepare_of_nothing),
         CM_TEST(test_stream_errors),
         CM_TEST(test_no_stream),

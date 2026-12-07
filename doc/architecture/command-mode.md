@@ -872,5 +872,3 @@ For a change to command mode, a new command or a new method:
 | Finding | What                                                                                 |
 | ------- | ------------------------------------------------------------------------------------ |
 | F-226   | The host uses the caps' timeouts (4.6)                                               |
-| F-496   | The buffers' owner: a write writes only what the host sent, `PART_VERIFY` and        |
-|         | `PART_BPAK_READ` read through the stream's buffers (4.3, 5.3, 5.4)                   |
