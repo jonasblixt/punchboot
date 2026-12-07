@@ -2729,6 +2729,42 @@ static void test_part_verify_small_partition(void **state)
     expect_end();
 }
 
+/* command-mode.md 4.2, 5.3 (F-494): the size is inside the partition, and
+ * that is checked before it is used. A larger one was hashed up to the
+ * partition's end and then answered PART_VERIFY_FAILED, by the read that
+ * passed the end. The whole partition is a size */
+static void test_part_verify_size_past_the_partition(void **state)
+{
+    static const uint32_t bad_sizes[] = { RW_BLOCKS * RAMDISK_BLOCK_SIZE + 1,
+                                          RW_BLOCKS * RAMDISK_BLOCK_SIZE + RAMDISK_BLOCK_SIZE,
+                                          UINT32_MAX };
+    struct fixture *f = *state;
+    uint8_t *part = ramdisk_block(f->disk, RW_FIRST_LBA);
+    struct pb_command_verify_part req;
+
+    for (size_t i = 0; i < ARRAY_SIZE(bad_sizes); i++) {
+        for (int bpak = 0; bpak < 2; bpak++) {
+            req = verify_req(0, bpak, part);
+            req.size = bad_sizes[i];
+            host_cmd(PB_CMD_PART_VERIFY, &req, sizeof(req));
+        }
+    }
+    run();
+
+    for (size_t i = 0; i < 2 * ARRAY_SIZE(bad_sizes); i++)
+        expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    expect_end();
+    assert_int_equal(crypto.alg, 0);
+    assert_int_equal(crypto.updates, 0);
+
+    t.init_calls = 0;
+    req = verify_req(RW_BLOCKS * RAMDISK_BLOCK_SIZE, false, part);
+    host_cmd(PB_CMD_PART_VERIFY, &req, sizeof(req));
+    run();
+    expect_result(PB_RESULT_OK);
+    expect_end();
+}
+
 /* With bpak the size is at least 4 KiB (command-mode.md 5.3, F-190): the
  * header is part of it. A smaller size is refused before anything is read or
  * hashed; it used to wrap, and the partition was read to its end. A header
@@ -5512,6 +5548,7 @@ int main(void)
         CM_TEST(test_part_verify_kicks_per_chunk),
         CM_TEST(test_part_verify_errors),
         CM_TEST(test_part_verify_small_partition),
+        CM_TEST(test_part_verify_size_past_the_partition),
         CM_TEST(test_part_verify_bpak_size_below_a_header),
         CM_TEST(test_part_erase_is_retired),
         CM_TEST(test_part_erase_blocks_without_an_erase),

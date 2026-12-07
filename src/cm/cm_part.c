@@ -311,6 +311,15 @@ int cm_cmd_part_verify(void)
         return -PB_ERR_PARAM;
     }
 
+    /* The size is inside the partition, and checked before it is used
+     * (command-mode.md 4.2, 5.3): a larger one was hashed up to the
+     * partition's end before the read that passed it failed */
+    if ((int64_t)verify_cmd->size > bio_size(dev)) {
+        LOG_ERR("Size %" PRIu32 " is past the partition's end", verify_cmd->size);
+        pb_wire_init_result(&cm_result, -PB_RESULT_INVALID_ARGUMENT);
+        return -PB_ERR_PARAM;
+    }
+
     rc = hash_init(HASH_SHA256);
 
     if (rc != PB_OK) {
