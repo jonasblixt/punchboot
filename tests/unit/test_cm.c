@@ -1460,6 +1460,29 @@ static void test_board_command_requests_reboot(void **state)
     assert_int_equal(leaves(), 1);
 }
 
+/* F-489: the first result of BOARD_COMMAND can't be sent, so the host is
+ * gone. The command isn't run for it: without a request it ran, and the
+ * device reset when the command asked for that. The session is over and the
+ * transport is restarted (command-mode.md 4.4) */
+static void test_board_command_after_a_lost_first_result(void **state)
+{
+    struct pb_command_board req = { .command = BOARD_REBOOT };
+    (void)state;
+
+    t.max_inits = 2;
+    t.lose_write = 1;
+    host_cmd(PB_CMD_BOARD_COMMAND, &req, sizeof(req));
+    /* The next host */
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    run();
+
+    /* Nothing of the command arrived, and the next host was served: the
+     * transport was restarted */
+    expect_result(PB_RESULT_OK);
+    expect_end();
+    assert_int_equal(leaves(), 0);
+}
+
 /* command-mode.md 5.6: a named command that asked for a
  * reset and then failed doesn't reset, and neither does what comes after it.
  * The request is that command's: it doesn't wait for the next command that
@@ -5335,6 +5358,7 @@ int main(void)
         CM_TEST(test_board_response_fits_the_hosts_buffer),
         CM_TEST(test_error_codes),
         CM_TEST(test_board_command_requests_reboot),
+        CM_TEST(test_board_command_after_a_lost_first_result),
         CM_TEST(test_failed_board_command_drops_its_reboot_request),
         CM_TEST(test_board_command_that_returns_abort),
         CM_TEST(test_device_reset),

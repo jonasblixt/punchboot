@@ -28,7 +28,15 @@ int cm_cmd_board(void)
     uint8_t *bfr = cm_buffer_take(0);
 
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
-    cm_write(&cm_result, sizeof(cm_result));
+    rc = cm_write(&cm_result, sizeof(cm_result));
+
+    /* The host didn't get the first result: it is gone, and the command
+     * isn't run for it, nor a reset it would ask for. The session is over
+     * and the transport is restarted (command-mode.md 4.4) */
+    if (rc != PB_OK) {
+        pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
+        return rc;
+    }
 
     if (board_cmd->request_size) {
         LOG_DBG("Reading request data");
