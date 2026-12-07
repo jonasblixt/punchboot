@@ -124,6 +124,8 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-098 | The working records leave the repository         | In force                                           |
 | D-099 | The i.MX WDOG's time-out stays n + 0.5 s         | In force                                           |
 | D-106 | The generic handover's block                     | In force                                           |
+| D-107 | A write erases; `PART_ERASE_BLOCKS`              | In force                                           |
+| D-108 | Command mode's buffers have one owner            | In force                                           |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2512,3 +2514,43 @@ NOR on the RT1060 EVK is the only driver with an erase, in every release.
   recorded, and `test_transcripts.py` names the steps and this decision.
 - `bio_erase_t` is the porting API, which may change in 3.0.0 (D-018): an out-of-tree driver
   with an erase changes its callback (`guides/migration-3.0.md` 17).
+
+## D-108: Command mode's buffers have one owner; a write writes what the host sent (2026-12-07)
+
+From the review of 3.0.0 (R04), on the two stream buffers. They are a global array that the
+stream and six other commands use, and nothing said whose the bytes in them are. Three things
+came of that: until 3.0.0 the device's identifier was sent with bytes of the last transfer
+after it; a stream write writes a buffer "whatever filled it", so what another command or
+another session left there can be written to a partition and read back; and `PART_VERIFY` and
+`PART_BPAK_READ` got two buffers of their own (F-365), 2 MiB with the default buffers and 16
+KiB on the RT1060 EVK, so that a verify between a prepare and its write didn't change what was
+written.
+
+- **The two buffers are all the memory command mode has for data.** No command has buffers of
+  its own: `PART_VERIFY` and `PART_BPAK_READ` read through the stream's again, as every
+  release did. A chunk of a verify is a whole buffer again.
+- **A buffer has one owner at a time** (`command-mode.md` 4.3). For each buffer the device
+  knows how many bytes the host sent into it with `STREAM_PREPARE_BUFFER` in this session.
+  Every other use of the buffer makes that none: an authentication, a named command, the
+  command list, the board's status, a log, the partition table, a verify, a bpak header's
+  read, a stream read. So does the session's end.
+- **A stream write writes those bytes and no others** (5.4): a size above them answers
+  `INVALID_ARGUMENT` and nothing is written. One prepare serves several writes.
+- **In the code** the array is `cm_main.c`'s, and a handler gets a buffer through a function
+  that says which use it is.
+
+What it gives: 4.3's "nothing sends their old content" holds for a write too, with two
+counters and no memory. The sequence F-365 was about is refused, where it wrote the
+partition's bytes before F-365 and the prepared ones after it.
+
+Not taken: clearing the buffers when a session ends (8 MiB with the default buffers), for a
+case the review didn't count as a risk: an authenticated host that leaves something in a
+buffer for a later one. Buffers per purpose: memory an MCU doesn't have.
+
+Compatibility (D-008): no released host meets the refusal. The C library's partition write
+and the Python host send a buffer before every write of it and write the size they sent, and
+run no command between the two (`tests/integration/test_old_hosts.py` runs them). What is
+refused had no meaning to keep: a write of a buffer the host didn't fill, or of more than it
+sent, wrote whatever the buffer's last user left. One thing a host could do on purpose goes
+with it, a copy on the device (a stream read, then a write of that buffer to another
+partition): no released host does it, and the bytes go through the host.

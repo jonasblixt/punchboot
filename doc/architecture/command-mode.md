@@ -156,11 +156,12 @@ A session starts when the transport is ready (USB: the host configured the devic
 when the transport is lost or restarted: an unplug, a bus reset, a transfer that failed, a
 transfer the host didn't complete (4.6). There is one session at a time and one host.
 
-A session's state is: whether it is authenticated; the stream (5.4).
-Both are cleared when a session starts. The next host on a device that stayed powered is not
-authenticated and has no stream.
+A session's state is: whether it is authenticated; the stream (5.4); what the host sent into
+the buffers (4.3). All three are cleared when a session starts. The next host on a device that
+stayed powered is not authenticated, has no stream, and has sent nothing a write could write.
 
-What isn't the session's: the life cycle (the device's), the buffers' content (4.3).
+What isn't the session's: the life cycle (the device's). The buffers' bytes aren't cleared
+(4.3).
 
 **No idle timeout** (D-058). An authenticated session stays authenticated for as long as the
 transport is up. Taking the cable over means a bus reset, which ends the session. A timeout
@@ -305,7 +306,15 @@ Host input is untrusted in every life cycle state, authenticated or not (`securi
 
 - A result's reserved bytes and every byte a command didn't produce are zero.
 - A data transfer carries the bytes the command produced and nothing else from the buffers.
-  The buffers aren't cleared between sessions; nothing sends their old content.
+- **The buffers have one owner at a time** (D-108). The stream's two buffers are all the
+  memory command mode has for data, and every command that needs room takes one: the
+  authentication's data, a named command's request and response, the command list, the
+  board's status, a log, the partition table, and the partition's bytes in `PART_VERIFY` and
+  `PART_BPAK_READ`. For each buffer the device knows how many bytes the host sent into it with
+  `STREAM_PREPARE_BUFFER` in this session. Every other use of a buffer makes that none, and
+  so does the session's end. A stream write writes those bytes and no others (5.4).
+- The buffers aren't cleared between sessions: nothing sends their old content, and nothing
+  writes it.
 - Secrets are never sent and never logged (`security.md` 4.10).
 
 ### 4.4 Sequences
@@ -556,12 +565,15 @@ and no board in the tree set the flag.
 - **`PART_VERIFY`**: the bytes are the partition's first `size` bytes. With `bpak` set they
   are a bpak file's: the header from the partition's last 4 KiB, then `size` less 4 KiB from
   the start. `size` is any number of bytes inside the partition, at least 4 KiB with `bpak`,
-  and exactly those bytes are hashed. It changes nothing, the stream neither. The flag is
+  and exactly those bytes are hashed. It changes nothing on the device, and the stream's
+  partition stays selected. It reads through the stream's two buffers (4.3): what the host
+  sent into them is gone, and a write after it needs its buffer sent again. The flag is
   bpak's layout in a partition and nothing more: the header isn't parsed. Without it the
   command hashes bytes, whatever they are (5.9).
 - **`PART_BPAK_READ`**: the header is what the partition holds. Nothing verified it: the host
   treats it as input. A partition without a valid bpak header, one that holds another
-  format's image and one smaller than 4 KiB all answer `NOT_FOUND`.
+  format's image and one smaller than 4 KiB all answer `NOT_FOUND`. It reads through the
+  stream's first buffer, as `PART_VERIFY` through both.
 
 ### 5.4 Streams
 
@@ -575,7 +587,9 @@ host can send one while the other is written.
 |                         |                                                               | then there is no stream |
 | `STREAM_PREPARE_BUFFER` | Reads `size` bytes from the host into a buffer                | A buffer id or size     |
 |                         |                                                               | the device doesn't have |
-| `STREAM_WRITE_BUFFER`   | Writes `size` bytes of a buffer at `offset`                   | Without `WRITABLE`      |
+| `STREAM_WRITE_BUFFER`   | Writes `size` bytes of a buffer at `offset`                   | Without `WRITABLE`;     |
+|                         |                                                               | more bytes than the     |
+|                         |                                                               | host sent into it       |
 | `STREAM_READ_BUFFER`    | Reads `size` bytes at `offset` into a buffer and sends them   | Without `READABLE`      |
 | `STREAM_FINALIZE`       | Ends a write                                                  | Never                   |
 
@@ -584,7 +598,13 @@ host can send one while the other is written.
 - **`offset` and `size` are bytes.** The offset is a multiple of the block size, else
   `INVALID_ARGUMENT`. A write whose size isn't a multiple of the block writes its last block
   padded with zeros; a read sends `size` bytes. The range lies inside the partition.
-- **A write is the buffer's bytes**, whatever filled it. The host fills it first.
+- **A write writes what the host sent** (D-108, 4.3): at most the bytes of the buffer's last
+  `STREAM_PREPARE_BUFFER` in this session, and only while no other command used the buffer
+  since. A larger `size`, and any size above 0 of a buffer the host didn't fill, answers
+  `INVALID_ARGUMENT`, and nothing is written. One prepare serves several writes. Until 3.0.0
+  a write wrote whatever the buffer held.
+- **A read fills its buffer with the partition's bytes**: it is such a use. A write of them
+  needs them sent.
 - **A write needs no erase before it** (D-107): on a medium that is erased the device erases
   the blocks a write covers, then writes them (`bio.md` 3.2). A host that erases first, as
   the users of released hosts did, gets the same bytes written.
@@ -819,6 +839,10 @@ And one that isn't security's, with its own decision (D-107): `PART_ERASE` answe
 `NOT_SUPPORTED`, and a write erases what it writes (5.3, 5.4, 5.8). No product in the field
 has a medium that is erased.
 
+And one that no released host meets (D-108): a stream write of more bytes than the host sent
+into the buffer in the session answers `INVALID_ARGUMENT` (4.3, 5.4), where it wrote what the
+buffer held. Released hosts send a buffer before every write of it, and write what they sent.
+
 ## 8. Review checklist
 
 For a change to command mode, a new command or a new method:
@@ -829,6 +853,8 @@ For a change to command mode, a new command or a new method:
       that can't wrap (4.2).
 - [ ] The exchange ends with a result on every path, and stays in step after a refusal (4.4).
 - [ ] Nothing is sent that the command didn't produce (4.3).
+- [ ] A command that needs room takes a buffer as its own, so that the stream doesn't write
+      what the command left there (4.3).
 - [ ] The work kicks the watchdog per chunk (4.6).
 - [ ] What does a failure leave behind? It is written in section 5.
 - [ ] Old host and new device, new host and old device (`compatibility.md`'s checklist).
@@ -846,3 +872,5 @@ For a change to command mode, a new command or a new method:
 | Finding | What                                                                                 |
 | ------- | ------------------------------------------------------------------------------------ |
 | F-226   | The host uses the caps' timeouts (4.6)                                               |
+| F-496   | The buffers' owner: a write writes only what the host sent, `PART_VERIFY` and        |
+|         | `PART_BPAK_READ` read through the stream's buffers (4.3, 5.3, 5.4)                   |
