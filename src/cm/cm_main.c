@@ -77,6 +77,9 @@ bool cm_leave_requested;
 static bool disconnected;
 /* The lines of cm_log_once() that this session has logged, a bit each */
 static unsigned int logged_once;
+/* The read of AUTHENTICATE's data was lost, with what came of it in buffer 0
+ * (cm_auth_data_lost()) */
+static bool auth_data_lost;
 
 #ifdef CONFIG_BOOT_LINUX_RAMOOPS
 static const struct linux_ramoops_config ramoops = {
@@ -180,6 +183,17 @@ bool cm_log_once(enum cm_once line)
 
     logged_once |= (1u << line);
     return first;
+}
+
+/*
+ * AUTHENTICATE's data isn't kept (command-mode.md 3.3). The handler clears
+ * it after the check. When the read of it was lost the buffer is the
+ * transport's until that is restarted (usb.md 2.3), so what came of the data
+ * is cleared when the next session starts, in cm_start().
+ */
+void cm_auth_data_lost(void)
+{
+    auth_data_lost = true;
 }
 
 static void cm_session_end(void)
@@ -722,6 +736,11 @@ static int cm_start(void)
     cm_session_end();
     transfer_lost = false;
     disconnected = false;
+
+    if (auth_data_lost) {
+        memset(cm_buffer[0], 0, CM_DATA_XFER_SIZE);
+        auth_data_lost = false;
+    }
 
     rc = cm_transport_init();
 

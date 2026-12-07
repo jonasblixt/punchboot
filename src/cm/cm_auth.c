@@ -14,6 +14,7 @@
 #include <pb/delay.h>
 #include <pb/plat.h>
 #include <pb/rot.h>
+#include <string.h>
 #include <uuid.h>
 
 #ifdef CONFIG_CM_AUTH_TOKEN
@@ -94,6 +95,8 @@ static int auth_token(uint32_t key_id, uint8_t *sig, size_t size)
  * nothing was tried, so the session stays as it was (command-mode.md 3.3). */
 static int auth_read_data(const struct pb_command_authenticate *auth_cmd, bool *refused)
 {
+    int rc;
+
     *refused = false;
 
     if (auth_cmd->size == 0 || auth_cmd->size > CM_DATA_XFER_SIZE) {
@@ -106,7 +109,21 @@ static int auth_read_data(const struct pb_command_authenticate *auth_cmd, bool *
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
     cm_write(&cm_result, sizeof(cm_result));
 
-    return cm_read(cm_buffer_take(0), CM_DATA_XFER_SIZE);
+    rc = cm_read(cm_buffer_take(0), CM_DATA_XFER_SIZE);
+
+    /* What came of the data is the transport's until it is restarted */
+    if (rc != PB_OK)
+        cm_auth_data_lost();
+
+    return rc;
+}
+
+/* The token or the password isn't kept after the check, whatever the
+ * verdict (command-mode.md 3.3): a token doesn't expire, and the buffer is
+ * every later command's, and the next stage's memory after a boot */
+static void auth_clear_data(void)
+{
+    memset(cm_buffer_take(0), 0, CM_DATA_XFER_SIZE);
 }
 
 #define CM_AUTH_FAILED_DELAY_US 1000000
@@ -156,6 +173,7 @@ int cm_cmd_auth(void)
             unsigned int arrived = plat_get_us_tick();
 
             rc = auth_token(auth_cmd->key_id, cm_buffer_take(0), auth_cmd->size);
+            auth_clear_data();
 
             if (rc != PB_OK)
                 auth_failed_wait(arrived);
@@ -178,6 +196,7 @@ int cm_cmd_auth(void)
             unsigned int arrived = plat_get_us_tick();
 
             rc = cm_cfg->password_auth((char *)cm_buffer_take(0), auth_cmd->size);
+            auth_clear_data();
 
             if (rc != PB_OK)
                 auth_failed_wait(arrived);

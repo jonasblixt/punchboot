@@ -52,6 +52,9 @@ extern bool cm_leave_requested;
 uint8_t *cm_buffer_take(unsigned int id);
 void cm_buffer_host_sent(unsigned int id, size_t size);
 const uint8_t *cm_buffer_host_data(unsigned int id, size_t size);
+/* The read of AUTHENTICATE's data into buffer 0 was lost: the next session
+ * starts with those bytes cleared (command-mode.md 3.3) */
+void cm_auth_data_lost(void);
 
 /* The lines that are logged once a session (cm_main.c) */
 enum cm_once {

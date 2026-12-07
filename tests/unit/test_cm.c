@@ -1939,6 +1939,77 @@ static void test_auth_data_read_fails(void **state)
     expect_end();
 }
 
+/* cm_main.c's (cm_internal.h), for a look at buffer 0 */
+uint8_t *cm_buffer_take(unsigned int id);
+
+/* command-mode.md 3.3 (F-487): the token or the password isn't kept after
+ * the check, whatever the verdict and with both methods. The buffer it was
+ * read into is every later command's, and the next stage's memory after a
+ * boot. When the read of it is lost, what came is cleared when the next
+ * session starts */
+static void test_auth_data_is_cleared(void **state)
+{
+    static const struct {
+        uint8_t method;
+        uint8_t first;
+        int result;
+    } attempts[] = {
+        { PB_AUTH_ASYM_TOKEN, FAKE_SIG_OK, PB_RESULT_OK },
+        { PB_AUTH_ASYM_TOKEN, FAKE_SIG_OK + 1, -PB_RESULT_AUTHENTICATION_FAILED },
+        { PB_AUTH_PASSWORD, 's', PB_RESULT_OK },
+        { PB_AUTH_PASSWORD, 'x', -PB_RESULT_AUTHENTICATION_FAILED },
+    };
+
+    static const uint8_t zeros[1024];
+    struct pb_command_board echo = { .command = BOARD_ECHO,
+                                     .request_size = 5,
+                                     .response_buffer_size = HOST_RESPONSE_SIZE };
+    struct pb_command_authenticate token = { .method = PB_AUTH_ASYM_TOKEN,
+                                             .size = 2,
+                                             .key_id = KEY_ID };
+    uint8_t data[1024];
+
+    for (size_t i = 0; i < ARRAY_SIZE(attempts); i++) {
+        teardown(state);
+        setup(state);
+        board_cfg = &cfg_all_callbacks;
+        sec.slc = SLC_CONFIGURATION_LOCKED;
+
+        /* "secret" or not, and a token that verifies or not: every byte of
+         * the transfer is something */
+        memset(data, 0xc3, sizeof(data));
+        memcpy(data, "secret", 6);
+        data[0] = attempts[i].first;
+        host_auth(
+            attempts[i].method, data, attempts[i].method == PB_AUTH_PASSWORD ? 6 : 1024, KEY_ID);
+        run();
+        expect_result(PB_RESULT_OK);
+        expect_result(attempts[i].result);
+        expect_end();
+        assert_memory_equal(cm_buffer_take(0), zeros, sizeof(zeros));
+    }
+
+    /* The read of the data is lost, with a named command's request in the
+     * buffer where the data would be */
+    teardown(state);
+    setup(state);
+    memset(data, 0xc3, sizeof(data));
+    host_cmd(PB_CMD_BOARD_COMMAND, &echo, sizeof(echo));
+    host_send(data, sizeof(data));
+    host_cmd(PB_CMD_AUTHENTICATE, &token, sizeof(token));
+    host_lost(-PB_ERR_IO);
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    run();
+    expect_result(PB_RESULT_OK);
+    const struct pb_result *r = expect_result(PB_RESULT_OK);
+    expect_data(((const struct pb_result_board *)r->response)->size);
+    expect_result(PB_RESULT_OK);
+    expect_result(PB_RESULT_OK);
+    expect_result(PB_RESULT_OK);
+    expect_end();
+    assert_memory_equal(cm_buffer_take(0), zeros, sizeof(zeros));
+}
+
 /* Forgets what the last cm_run() read and sent, for the next one */
 static void clear_transport(void)
 {
@@ -5395,6 +5466,7 @@ int main(void)
         CM_TEST(test_auth_data_size),
         CM_TEST(test_auth_refusal_keeps_session),
         CM_TEST(test_auth_data_read_fails),
+        CM_TEST(test_auth_data_is_cleared),
         CM_TEST(test_auth_failure_is_delayed),
         CM_TEST(test_auth_failure_delay_counts_from_the_data),
         CM_TEST(test_auth_not_delayed),
