@@ -116,14 +116,23 @@ const char *ep_to_str(usb_ep_t ep)
 }
 
 /*
- * Endpoint 0's data stage, a reply to the host (F-138, drivers.md 3). USB 2.0
- * 9.2.6.4 gives a device 500 ms for each packet of a data stage; a host takes
- * a reply at once, so one that hasn't in that time was reset or went away.
- * The request is given up, -PB_ERR_TIMEOUT: before the device is configured
- * the host starts over (usbd_connect()), in a session the transfer is lost
- * and command mode starts the transport again, whose init resets the
- * controller. An IN transfer only reads its buffer, which stays the stack's.
- * The loop waited for ever, with nothing kicking the watchdog.
+ * How long the stack waits for the host to take a reply on endpoint 0 (the
+ * data stage of a control transfer) before it gives the request up.
+ *
+ * USB 2.0 9.2.6.4 allows 500 ms for each packet of a data stage, and a host
+ * normally takes a reply at once. One that hasn't taken it in that time was
+ * reset or is gone, and the request fails with -PB_ERR_TIMEOUT:
+ *
+ * - Before the device is configured there is no session to lose:
+ *   usbd_connect() goes on waiting for the host to start over.
+ * - In a session the transfer is lost. Command mode restarts the transport,
+ *   which resets the controller.
+ *
+ * The reply isn't cancelled. It stays in the controller, which only reads
+ * the reply's buffer, and every reply is in static storage (usb.md 5).
+ *
+ * Without the bound the wait had no end, and nothing kicked the watchdog
+ * meanwhile (F-138, drivers.md 3).
  */
 #define EP0_DATA_STAGE_TIMEOUT_us 500000
 
@@ -154,7 +163,7 @@ static int wait_for_completion(usb_ep_t ep)
  * (usb.md 3.2, F-138). A stall that fails isn't an error: the device goes
  * on enumerating, or with the transfer that runs.
  */
-static void ep0_refuse(void)
+static void ep0_stall(void)
 {
     int rc;
 
@@ -172,7 +181,7 @@ static int ep0_unknown(const struct usb_setup_packet *setup)
             setup->wValue,
             setup->wIndex,
             setup->wLength);
-    ep0_refuse();
+    ep0_stall();
     return PB_OK;
 }
 
@@ -301,7 +310,7 @@ static int usbd_enumerate(struct usb_setup_packet *setup)
         if (setup->wValue != cls_config->desc->config.bConfigurationValue) {
             /* Refused: nothing is set up, and it is stalled (F-138) */
             LOG_ERR("No configuration %u", setup->wValue);
-            ep0_refuse();
+            ep0_stall();
             rc = PB_OK;
             break;
         }
@@ -387,10 +396,10 @@ int usbd_init_hal_ops(const struct usbd_hal_ops *ops)
 
 int usbd_init_cls(const struct usbd_cls_config *cfg)
 {
-    cls_config = cfg;
-
     if (cfg == NULL)
         return -PB_ERR_PARAM;
+
+    cls_config = cfg;
 
     return PB_OK;
 }
@@ -416,14 +425,9 @@ int usbd_connect(void)
     if (hal_ops == NULL)
         return -PB_ERR_IO;
 
-    /**
-     * 'poll_setup_pkt' returns -PB_ERR_AGAIN when there was no
-     * setup packet to poll.
-     *
-     * Code that call's 'usbd_connect' is expected to call usbd_connect
-     * repeatedly until enumeration is complete or a user defined timeout
-     * has expired.
-     */
+    /* -PB_ERR_AGAIN when no SETUP came: the caller polls until the host
+     * has configured the device, and bounds the wait itself (usb.md 2.2,
+     * command-mode.md 2.2) */
     rc = hal_ops->poll_setup_pkt(&pkt);
 
     if (rc != PB_OK)
@@ -542,19 +546,11 @@ int usbd_xfer_cancel(void)
     return PB_OK;
 }
 
-/* The two requests of an enumeration that change what the device is to the
- * host: its address and its configuration */
-static bool usbd_host_starts_over(const struct usb_setup_packet *setup)
-{
-    uint16_t request = (setup->bRequestType << 8) | setup->bRequest;
-
-    return request == USB_SET_ADDRESS || request == USB_SET_CONFIGURATION;
-}
-
 static int usbd_xfer_poll(void)
 {
     int rc;
     struct usb_setup_packet pkt;
+    uint16_t request;
 
     rc = hal_ops->poll_setup_pkt(&pkt);
 
@@ -564,6 +560,8 @@ static int usbd_xfer_poll(void)
         return rc;
 
     if (rc == PB_OK) {
+        request = (pkt.bRequestType << 8) | pkt.bRequest;
+
         /* A host that sets an address or a configuration inside a session
          * enumerates the device again: it was plugged in again or the bus
          * was reset, whether the controller reported that or not, or the
@@ -571,7 +569,7 @@ static int usbd_xfer_poll(void)
          * request gets no answer: the address and the configuration are the
          * next session's, and the device leaves the bus when the transport
          * is restarted (usb.md 2.1) */
-        if (usbd_host_starts_over(&pkt)) {
+        if (request == USB_SET_ADDRESS || request == USB_SET_CONFIGURATION) {
             LOG_ERR("The host enumerates again (%x %x)", pkt.bRequest, pkt.wValue);
             return -PB_ERR_IO;
         }

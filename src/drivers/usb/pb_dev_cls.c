@@ -126,8 +126,9 @@ static struct usb_string_descriptor *get_string_descriptor(uint8_t idx)
     if (idx == 1) {
         usb_string(&usb_str_desc, "Punchboot");
     } else if (idx == 2) {
-        /* A device whose identity can't be read has the nil UUID, as in
-         * DEVICE_IDENTIFIER_READ's answer */
+        /* A device whose identity can't be read has the nil UUID. Command
+         * mode isn't set up on one (command-mode.md 2.1): this is for a
+         * stack that runs without it */
         if (device_uuid(device_uu) != PB_OK)
             uuid_clear(device_uu);
 
