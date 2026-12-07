@@ -4436,6 +4436,24 @@ static void test_run_connect(void **state)
     assert_true(t.connect_calls >= CONFIG_CM_TRANSPORT_READY_TIMEOUT - 1);
 }
 
+/* command-mode.md 2.2 (F-486): the time is the transport's to become ready,
+ * and it is looked at only while the transport isn't. A connect that
+ * succeeded in the round the time was up was a timeout, and pb reset with a
+ * host on the bus */
+static void test_connect_in_the_last_round_is_ready(void **state)
+{
+    (void)state;
+
+    /* The time is up at the first look at the clock after the start */
+    fake_us_tick = 0;
+    fake_us_tick_step = (CONFIG_CM_TRANSPORT_READY_TIMEOUT + 1) * 1000000u;
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    run();
+    assert_int_equal(t.connect_calls, 1);
+    expect_result(PB_RESULT_OK);
+    expect_end();
+}
+
 /*
  * usb.md 2.4: every error from complete() but -PB_ERR_AGAIN is lost, a
  * timeout too. While pb waits for a command, -PB_ERR_TIMEOUT ends the
@@ -5591,6 +5609,7 @@ int main(void)
         CM_TEST(test_setup_without_the_device_uuid_fails),
         CM_TEST(test_task_polls_once_per_call),
         CM_TEST(test_run_connect),
+        CM_TEST(test_connect_in_the_last_round_is_ready),
         CM_TEST(test_timeout_while_waiting_is_lost),
         CM_TEST(test_transport_errors_in_commands),
         CM_TEST(test_session_ends_with_the_transport),

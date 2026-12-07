@@ -829,11 +829,15 @@ int cm_main_task(void)
         case CM_CONNECT:
             rc = cm_transport_connect();
 
-            if (pb_timeout_has_expired(&ready_timeout))
-                rc = -PB_ERR_TIMEOUT;
+            /* The time is the transport's to become ready (2.2): it is
+             * looked at only while it isn't. A connect that succeeds in the
+             * round the time is up is ready */
+            if (rc == -PB_ERR_AGAIN) {
+                if (!pb_timeout_has_expired(&ready_timeout))
+                    return PB_OK;
 
-            if (rc == -PB_ERR_AGAIN)
-                return PB_OK;
+                rc = -PB_ERR_TIMEOUT;
+            }
 
             if (rc != PB_OK) {
                 LOG_ERR("Transport init error (%i)", rc);
