@@ -75,6 +75,8 @@ bool cm_leave_requested;
 /* The device left the bus, until the transport is started again: it leaves
  * once, before a jump, before the reset or before a restart */
 static bool disconnected;
+/* The lines of cm_log_once() that this session has logged, a bit each */
+static unsigned int logged_once;
 
 #ifdef CONFIG_BOOT_LINUX_RAMOOPS
 static const struct linux_ramoops_config ramoops = {
@@ -165,10 +167,26 @@ const uint8_t *cm_buffer_host_data(unsigned int id, size_t size)
     return (size <= cm_buffer_sent[id]) ? cm_buffer[id] : NULL;
 }
 
+/*
+ * A line that a host without authentication can cause with every frame is
+ * logged once a session (F-484): the RAM log wraps, and the rest of them
+ * would push out what a host reads the log for, such as why a boot was
+ * refused. True the first time in a session. A host that starts a session
+ * for each frame still gets a line a session.
+ */
+bool cm_log_once(enum cm_once line)
+{
+    bool first = !(logged_once & (1u << line));
+
+    logged_once |= (1u << line);
+    return first;
+}
+
 static void cm_session_end(void)
 {
     /* What a host sent is its session's (command-mode.md 3.1) */
     memset(cm_buffer_sent, 0, sizeof(cm_buffer_sent));
+    logged_once = 0;
 
 #ifdef CONFIG_CM_AUTH
     cm_authenticated = false;
@@ -373,7 +391,8 @@ static int pb_command_parse(void)
     int rc = PB_OK;
 
     if (!cm_gate_allows()) {
-        LOG_ERR("Not authenticated");
+        if (cm_log_once(CM_ONCE_NOT_AUTHENTICATED))
+            LOG_ERR("Not authenticated");
         cm_gate_refuse();
         goto err_out;
     }

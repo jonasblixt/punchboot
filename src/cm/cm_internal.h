@@ -53,6 +53,14 @@ uint8_t *cm_buffer_take(unsigned int id);
 void cm_buffer_host_sent(unsigned int id, size_t size);
 const uint8_t *cm_buffer_host_data(unsigned int id, size_t size);
 
+/* The lines that are logged once a session (cm_main.c) */
+enum cm_once {
+    CM_ONCE_NOT_AUTHENTICATED, /* The gate refused a frame */
+    CM_ONCE_AUTH_SIZE, /* AUTHENTICATE with a size that is refused */
+};
+
+bool cm_log_once(enum cm_once line);
+
 /* The transfers (cm_main.c, command-mode.md 4.4, 4.6) */
 int cm_error_to_wire(int error_code);
 int cm_write(const void *buf, size_t length);

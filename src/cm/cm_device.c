@@ -95,7 +95,7 @@ int cm_cmd_device_identifier_read(void)
 {
     int rc = PB_OK;
 
-    LOG_INFO("Read identifier");
+    LOG_DBG("Read identifier");
     /* Its own, zeroed: the reserved bytes are zero, and nothing of the
      * buffers is sent before authentication (command-mode.md 4.3) */
     struct pb_result_device_identifier ident = { 0 };

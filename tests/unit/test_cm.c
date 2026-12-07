@@ -2365,6 +2365,48 @@ static void run_printed(void)
     assert_int_equal(rc, -PB_ERR_IO);
 }
 
+/* How many times pb printed 'line' during the last run_printed() */
+static int printed_count(const char *line)
+{
+    int n = 0;
+
+    for (const char *p = strstr(printed, line); p != NULL; p = strstr(p + 1, line))
+        n++;
+
+    return n;
+}
+
+/* F-484: every refused frame was a "Not authenticated" in the log, which
+ * wraps: a host without authentication pushed out what the log is read for.
+ * The gate's refusal and AUTHENTICATE's refused size are logged once a
+ * session; the next session's first is logged again */
+static void test_refusals_are_logged_once_a_session(void **state)
+{
+    struct pb_command_authenticate auth = { .method = PB_AUTH_ASYM_TOKEN, .size = 0 };
+    (void)state;
+
+    sec.slc = SLC_CONFIGURATION_LOCKED;
+
+    for (int session = 0; session < 2; session++) {
+        for (int i = 0; i < 5; i++) {
+            host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+            host_cmd(PB_CMD_AUTHENTICATE, &auth, sizeof(auth));
+        }
+
+        if (session == 0)
+            host_lost(-PB_ERR_IO);
+    }
+    run_printed();
+
+    for (int i = 0; i < 10; i++) {
+        expect_result(-PB_RESULT_NOT_AUTHENTICATED);
+        expect_result(-PB_RESULT_INVALID_ARGUMENT);
+    }
+    expect_end();
+    assert_int_equal(printed_count("Not authenticated"), 2);
+    assert_int_equal(printed_count("Bad authentication data size"), 2);
+}
+
 /* F-160: PART_BPAK_READ of a partition without a valid header is a command
  * that failed with pb's NOT_FOUND, which is what the host gets. bpak's own
  * code for the header (-BPAK_BAD_MAGIC, -15) was returned to the task, which
@@ -5316,6 +5358,7 @@ int main(void)
         CM_TEST(test_slc_read_without_a_rot),
         CM_TEST(test_bpak_read),
         CM_TEST(test_bpak_read_errors),
+        CM_TEST(test_refusals_are_logged_once_a_session),
         CM_TEST(test_bpak_read_error_is_pbs),
         CM_TEST(test_bpak_read_small_partition),
         CM_TEST(test_part_verify),

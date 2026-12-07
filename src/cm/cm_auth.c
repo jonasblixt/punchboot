@@ -97,7 +97,8 @@ static int auth_read_data(const struct pb_command_authenticate *auth_cmd, bool *
     *refused = false;
 
     if (auth_cmd->size == 0 || auth_cmd->size > CM_DATA_XFER_SIZE) {
-        LOG_ERR("Bad authentication data size: %u", auth_cmd->size);
+        if (cm_log_once(CM_ONCE_AUTH_SIZE))
+            LOG_ERR("Bad authentication data size: %u", auth_cmd->size);
         *refused = true;
         return -PB_ERR_PARAM;
     }
