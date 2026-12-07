@@ -5,6 +5,48 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
+ * The boot flow (doc/architecture/boot.md 2).
+ *
+ * A boot is two calls. boot_load() finds an image, verifies it and prepares
+ * the next stage. boot_jump() locks the platform down and starts it. boot()
+ * is both, and is what main() calls. Command mode calls them one at a time:
+ * it answers the host and leaves the bus in between.
+ *
+ * Who does what:
+ *
+ * - The source is where the image's bytes come from: a partition
+ *   (BOOT_SOURCE_BIO), which is loaded, or verified in place where a flash
+ *   is mapped; or the host's stream (BOOT_SOURCE_CB, command mode's
+ *   'boot bpak').
+ * - The policy (boot/policy.h) says which partitions to try and in which
+ *   order: the candidates. It hears how each attempt ended. A partition
+ *   that the host names, and the host's stream, are one candidate each, and
+ *   the policy isn't asked about them.
+ * - Verification (boot/image_helpers.h) is the same for every source: the
+ *   header's signature, where the parts may be loaded, and the hash of what
+ *   was loaded. An image is verified only after the last of these.
+ * - The handover (boot/handover.h) turns the verified image into the next
+ *   stage's entry and arguments, and writes pb's information (struct
+ *   boot_info) where the next stage reads it: a device tree's /chosen, for
+ *   example.
+ * - The delivery is how the entry is reached. Without one the core jumps to
+ *   it. TF-A and OP-TEE are deliveries: they run first and start the next
+ *   stage themselves.
+ * - The board has two hooks. early_boot() runs before anything is read,
+ *   late_boot() on the verified image before the lockdown. Either can stop
+ *   the boot.
+ *
+ * The order, which boot_load() and boot_jump() keep:
+ *
+ *   boot_load()   the serial download stop, the preconditions,
+ *                 early_boot(), pb's information,
+ *                 then for each candidate: load, verify, prepare
+ *   boot_jump()   late_boot(), plat_lockdown(), the jump
+ *
+ * Load, verify and prepare are one attempt. When it fails, the policy's
+ * next candidate is tried. The steps before and after decide about this
+ * boot and not about an image: a failure there ends the boot. Nothing is
+ * started that this boot didn't verify (security.md 4.1).
  */
 
 #include <arch/arch.h>
@@ -24,7 +66,13 @@
 #include <stdbool.h>
 #include <string.h>
 
+/* The board's boot configuration: its policy, handover, delivery and hooks.
+ * Set by boot_init(). NULL before that, and then nothing boots */
 static const struct boot_driver *boot_cfg;
+/* The candidate's header, as it was read: from the end of its partition, or
+ * first in the host's stream. The block driver reads straight into it, hence
+ * the alignment (drivers.md 4.1). It isn't cleared at start-up: it is read
+ * before it is used */
 static struct bpak_header header __section(".no_init") __aligned(4096);
 /* 'header' is the candidate's and its payload's hash was checked (boot.md 4.2,
  * step 6). Only then is it handed out (boot_image_get_bpak_header()) */
@@ -32,13 +80,27 @@ static bool header_verified;
 /* The candidate is verified in place (boot.md 4.1): its parts are where the
  * partition is mapped and weren't copied (boot_image_in_place()) */
 static bool image_in_place;
+/* BOOT_FLAG_* and the board's own bits, set by the caller for one boot
+ * (boot_clear_set_flags()). All are cleared when the boot fails */
 static uint32_t boot_flags;
+/* The candidate's block device, in a boot from a partition. -1 before the
+ * first one */
 static bio_dev_t boot_device;
+/* Where the next boot_load() reads its image: a partition, or the host's
+ * stream (boot_set_source()) */
 static enum boot_source boot_source;
+/* The candidate's partition. With the host's stream: the partition the host
+ * names for the handover, or the null UUID */
 static uuid_t boot_part_uu;
+/* The hash of the candidate's parts, as they were loaded or as they lie in
+ * place. verify_payload() compares it with the header's. Room for SHA-512 */
 static uint8_t payload_digest[64];
+/* The host's stream (boot_configure_load_cb()): how the image is read, and
+ * how the host is told how each step ended */
 static boot_read_cb_t read_cb;
 static boot_result_cb_t result_cb;
+/* What the handover prepared from the verified candidate: the next stage's
+ * entry and arguments. boot_jump() starts it */
 static struct boot_handover_entry next_stage;
 /* pb's information for the handover (boot.md 5.6), and with it the boot's
  * mode: the core's, not what the policy answers when it is asked later */
@@ -47,25 +109,36 @@ static struct boot_info info;
  * of pb's status (boot.md 5.6), for pb's information */
 static uint32_t precondition_status;
 
+/*
+ * Takes the board's boot configuration and checks that a boot is possible
+ * with it. A configuration that can't boot is refused here, when the board is
+ * set up, and not at its first boot.
+ */
 int boot_init(const struct boot_driver *cfg)
 {
     if (cfg == NULL)
         return -PB_ERR_PARAM;
 
-    /* A handover is mandatory, a delivery isn't: without one the core jumps */
+    /* Every board needs a handover: it is what knows the next stage's entry
+     * and arguments */
     if (cfg->handover == NULL || cfg->handover->ops == NULL || cfg->handover->ops->prepare == NULL)
         return -PB_ERR_PARAM;
 
+    /* A delivery is optional: without one, boot_jump() jumps to the entry
+     * itself. A board that has one needs its jump */
     if (cfg->delivery != NULL && (cfg->delivery->ops == NULL || cfg->delivery->ops->jump == NULL))
         return -PB_ERR_PARAM;
 
-    /* E.g. OP-TEE, which takes the image handover only (boot.md 5.7) */
+    /* Not every delivery works with every handover. OP-TEE's, for example,
+     * delivers the image handover and no other (boot.md 5.7). The delivery
+     * says which it takes; a delivery without 'takes' takes any */
     if (cfg->delivery != NULL && cfg->delivery->ops->takes != NULL &&
         !cfg->delivery->ops->takes(cfg->handover->ops)) {
         LOG_ERR("The board's delivery can't deliver its handover");
         return -PB_ERR_PARAM;
     }
 
+    /* Nothing is loaded or verified yet */
     boot_cfg = cfg;
     boot_policy_set(cfg->policy);
     boot_device = -1;
