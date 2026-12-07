@@ -5473,6 +5473,36 @@ static void test_gate_refuses_stream_prepare(void **state)
     expect_end();
 }
 
+/* command-mode.md 3.2, 4.4 (F-483): the refused data is read whatever its
+ * size, in pieces of a result: no data, less than a piece, several pieces,
+ * and a size that isn't whole pieces. The session stays in step after each */
+static void test_gate_refuses_stream_prepare_of_any_size(void **state)
+{
+    static const uint32_t sizes[] = { 0, 100, 512, 512 + 100, 3 * 512, 8 * 512 + 1 };
+    static uint8_t frames[9 * 512];
+    (void)state;
+
+    /* Data that are frames the gate lets through, were they read as such */
+    for (size_t i = 0; i + sizeof(struct pb_command) <= sizeof(frames);
+         i += sizeof(struct pb_command))
+        pb_wire_init_command((struct pb_command *)&frames[i], PB_CMD_DEVICE_IDENTIFIER_READ);
+
+    sec.slc = SLC_CONFIGURATION_LOCKED;
+
+    for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
+        stream_prepare(0, sizes[i], frames);
+        host_cmd(PB_CMD_DEVICE_IDENTIFIER_READ, NULL, 0);
+    }
+    run();
+
+    for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
+        expect_result(-PB_RESULT_NOT_AUTHENTICATED);
+        expect_result(-PB_RESULT_NOT_AUTHENTICATED);
+        expect_result(PB_RESULT_OK);
+    }
+    expect_end();
+}
+
 /* One session: refused frames leave it able to authenticate, and after that
  * the same frames get what an open device answers. */
 static void test_gate_refused_then_authenticated(void **state)
@@ -5631,6 +5661,7 @@ int main(void)
         CM_TEST(test_gate_refused_sessions),
         CM_TEST(test_gate_refuses_board_command),
         CM_TEST(test_gate_refuses_stream_prepare),
+        CM_TEST(test_gate_refuses_stream_prepare_of_any_size),
         CM_TEST(test_gate_refused_then_authenticated),
     };
 
