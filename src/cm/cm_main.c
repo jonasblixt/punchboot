@@ -300,18 +300,25 @@ int cm_disconnect(void)
 }
 
 /*
- * A locked device requires authentication, and so does one whose life cycle
- * is unknown: the SLC was never set up (the board init failed before
- * slc_init()) or couldn't be read. Only a board without SLC support
- * (-PB_ERR_NOT_SUPPORTED) and the states before locking are open, and EOL
- * (D-011).
+ * The gate is open for the states it names: the two before locking, EOL
+ * (D-011), and a build without a life cycle, which is the core's
+ * -PB_ERR_NOT_SUPPORTED for a platform without read_status (platform.md
+ * 4.2). Every other value requires authentication (command-mode.md 3.2):
+ * a locked device, a life cycle that was never set up (the board init
+ * failed before slc_init()) or couldn't be read, and a number that is no
+ * state.
  */
 static bool slc_requires_auth(void)
 {
-    if (cm_slc == PB_SLC_CONFIGURATION_LOCKED)
+    switch (cm_slc) {
+    case SLC_NOT_CONFIGURED:
+    case SLC_CONFIGURATION:
+    case SLC_EOL:
+    case -PB_ERR_NOT_SUPPORTED:
+        return false;
+    default:
         return true;
-
-    return (cm_slc < 0) && (cm_slc != -PB_ERR_NOT_SUPPORTED);
+    }
 }
 
 /*

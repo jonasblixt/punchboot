@@ -1570,17 +1570,38 @@ static void test_locked_device_requires_auth(void **state)
 }
 
 /*
- * A board init that failed before slc_init(), or an SLC that can't be read:
- * the device may be locked, so command mode must not be open. A board
- * without SLC support stays open.
+ * command-mode.md 3.2 (F-480): the gate is open for the states it names and
+ * closed for every other value. A board init that failed before slc_init(),
+ * or an SLC that can't be read: the device may be locked, so command mode
+ * must not be open. Nor for a value that is no state: 0, one past EOL, an
+ * error the list doesn't have. A build without a life cycle
+ * (-PB_ERR_NOT_SUPPORTED, platform.md 4.2) stays open.
  */
 static void test_unknown_slc_requires_auth(void **state)
 {
-    static const slc_t unknown[] = { -PB_ERR_STATE, -PB_ERR_IO };
+    static const slc_t closed[] = {
+        SLC_CONFIGURATION_LOCKED,
+        SLC_INVALID,
+        SLC_END,
+        SLC_END + 1,
+        INT32_MAX,
+        -PB_ERR,
+        -PB_ERR_STATE,
+        -PB_ERR_IO,
+        -PB_ERR_TIMEOUT,
+        -PB_ERR_NOT_IMPLEMENTED,
+        INT32_MIN,
+    };
+    static const slc_t open[] = {
+        SLC_NOT_CONFIGURED,
+        SLC_CONFIGURATION,
+        SLC_EOL,
+        -PB_ERR_NOT_SUPPORTED,
+    };
     (void)state;
 
-    for (size_t i = 0; i < ARRAY_SIZE(unknown); i++) {
-        sec.slc = unknown[i];
+    for (size_t i = 0; i < ARRAY_SIZE(closed); i++) {
+        sec.slc = closed[i];
         host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
         host_cmd(PB_CMD_DEVICE_IDENTIFIER_READ, NULL, 0);
         run();
@@ -1590,11 +1611,14 @@ static void test_unknown_slc_requires_auth(void **state)
         t.init_calls = 0;
     }
 
-    sec.slc = -PB_ERR_NOT_SUPPORTED;
-    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
-    run();
-    expect_result(PB_RESULT_OK);
-    expect_end();
+    for (size_t i = 0; i < ARRAY_SIZE(open); i++) {
+        sec.slc = open[i];
+        host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+        run();
+        expect_result(PB_RESULT_OK);
+        expect_end();
+        t.init_calls = 0;
+    }
 }
 
 static void test_auth_token_key_kinds(void **state)
