@@ -493,9 +493,9 @@ static void test_read(void **state)
  * frame is one packet. A host that sends fewer bytes (a short packet before
  * the read's length) has left the protocol: the read is lost, the configuration
  * with it, and command mode restarts the transport, so the whole frame the
- * host sent after the short one is never read. Command mode's command keeps
- * the last frame's bytes behind a short one: nothing but this error keeps it
- * from running them */
+ * host sent after the short one is never read. Command mode also zeroes its
+ * command before each read (command-mode.md 4.1), so the frame before a
+ * short one isn't run where a controller lets one through */
 static void test_short_frame_is_lost(void **state)
 {
     (void)state;

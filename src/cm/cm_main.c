@@ -848,6 +848,11 @@ int cm_main_task(void)
             state = CM_READ;
             break;
         case CM_READ:
+            /* A frame is run as it came, never with what the frame before
+             * it left (command-mode.md 4.1): a short frame is the
+             * transport's error (usb.md 2.3), and with this no controller's
+             * handling of one matters here */
+            memset(&cm_cmd, 0, sizeof(cm_cmd));
             rc = cm_transport_read(&cm_cmd, sizeof(cm_cmd));
 
             /* Lost while no transfer ran is the error of the next one that

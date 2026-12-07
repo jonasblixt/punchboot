@@ -129,6 +129,11 @@ static struct {
     int write_calls;
     bool write_lost;
     int lose_read_start; /* The read with this number (from 1) can't be started, once */
+    /* The read with this number (from 1) is done with short_len bytes and no
+     * error: a controller that lets a short packet end an exact read, which
+     * usb.md 4.3 says it must not */
+    int short_read;
+    size_t short_len;
     int read_calls;
     int zero_reads; /* Reads of 0 bytes the transport was asked for */
     int fail_reads_after; /* -1: never, n: read() fails after n calls */
@@ -278,6 +283,14 @@ int cm_transport_complete(void)
         memmove(&t.lost_rc[0], &t.lost_rc[1], sizeof(t.lost_rc[0]) * t.n_lost);
         t.read_pending = false;
         return rc;
+    }
+
+    if (t.read_pending && t.read_calls == t.short_read) {
+        assert_true(t.short_len <= t.read_len && t.in_pos + t.short_len <= t.in_len);
+        memcpy(t.read_buf, &t.in[t.in_pos], t.short_len);
+        t.in_pos += t.short_len;
+        t.read_pending = false;
+        return PB_OK;
     }
 
     if (t.read_pending) {
@@ -4436,6 +4449,38 @@ static void test_run_connect(void **state)
     assert_true(t.connect_calls >= CONFIG_CM_TRANSPORT_READY_TIMEOUT - 1);
 }
 
+/* command-mode.md 4.1 (F-500): a frame is 512 bytes, and the command is
+ * zeroed before each is read. A short frame is the transport's error (usb.md
+ * 2.3, 4.3); with a controller that lets one through all the same, what runs
+ * is the bytes that came and zeros, never the frame before it: here an empty
+ * frame after a command, and four bytes of one, the magic alone */
+static void test_short_frame_doesnt_run_the_last_one(void **state)
+{
+    struct pb_command cmd;
+    (void)state;
+
+    pb_wire_init_command(&cmd, PB_CMD_BOOTLOADER_VERSION_READ);
+
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    t.short_read = 2;
+    t.short_len = 0;
+    run();
+    expect_result(PB_RESULT_OK);
+    expect_result(-PB_RESULT_INVALID_COMMAND);
+    expect_end();
+
+    teardown(state);
+    setup(state);
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    host_send(&cmd, sizeof(cmd.magic));
+    t.short_read = 2;
+    t.short_len = sizeof(cmd.magic);
+    run();
+    expect_result(PB_RESULT_OK);
+    expect_result(-PB_RESULT_INVALID_COMMAND);
+    expect_end();
+}
+
 /* command-mode.md 2.2 (F-486): the time is the transport's to become ready,
  * and it is looked at only while the transport isn't. A connect that
  * succeeded in the round the time was up was a timeout, and pb reset with a
@@ -5640,6 +5685,7 @@ int main(void)
         CM_TEST(test_task_polls_once_per_call),
         CM_TEST(test_run_connect),
         CM_TEST(test_connect_in_the_last_round_is_ready),
+        CM_TEST(test_short_frame_doesnt_run_the_last_one),
         CM_TEST(test_timeout_while_waiting_is_lost),
         CM_TEST(test_transport_errors_in_commands),
         CM_TEST(test_session_ends_with_the_transport),
