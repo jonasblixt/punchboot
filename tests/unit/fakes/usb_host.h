@@ -129,7 +129,8 @@ void usb_host_replug(void);
  * its own: it ends with a short packet unless it is whole packets. The bytes
  * reach the device when a transfer runs there, in the order they were sent;
  * bytes a cancelled transfer had taken are lost. A short packet ends a
- * device's transfer that takes one (usb.md 4.5), no other */
+ * device's transfer that takes one (usb.md 4.5). For any other it is an
+ * error when it comes before the transfer's length, -PB_ERR_IO (usb.md 4.3) */
 void usb_host_send(const void *data, size_t length);
 
 /* The host reads at most 'size' bytes from the bulk IN endpoint, and gets

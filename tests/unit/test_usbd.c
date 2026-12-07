@@ -489,6 +489,62 @@ static void test_read(void **state)
     assert_memory_equal(buf, data + PACKET, PACKET);
 }
 
+/* usb.md 2.3, 4.3, command-mode.md 4.4: a read is exactly its length, and a
+ * frame is one packet. A host that sends fewer bytes (a short packet before
+ * the read's length) has left the protocol: the read is lost, the configuration
+ * with it, and command mode restarts the transport, so the whole frame the
+ * host sent after the short one is never read. Command mode's command keeps
+ * the last frame's bytes behind a short one: nothing but this error keeps it
+ * from running them */
+static void test_short_frame_is_lost(void **state)
+{
+    (void)state;
+    start(NULL);
+    enumerate();
+
+    usb_host_send(data, PACKET);
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    assert_int_equal(cm_transport_complete(), PB_OK);
+    assert_memory_equal(buf, data, PACKET);
+
+    /* A frame of 100 bytes, then a whole one */
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_AGAIN);
+    usb_host_send(data + PACKET, 100);
+    usb_host_send(data + 2 * PACKET, PACKET);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_IO);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_STATE);
+
+    /* Nothing was written past what came, and the rest is the last frame's */
+    assert_memory_equal(buf, data + PACKET, 100);
+    assert_memory_equal(buf + 100, data + 100, PACKET - 100);
+
+    /* Lost: not ready, and the restart (command-mode.md 3.1) leaves the
+     * bus, which drops what the host sent */
+    assert_int_equal(cm_transport_connect(), -PB_ERR_AGAIN);
+    assert_int_equal(cm_transport_disconnect(), PB_OK);
+    assert_int_equal(cm_transport_init(), PB_OK);
+    enumerate();
+
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_AGAIN);
+    usb_host_send(data + 3 * PACKET, PACKET);
+    assert_int_equal(cm_transport_complete(), PB_OK);
+    assert_memory_equal(buf, data + 3 * PACKET, PACKET);
+
+    /* A short packet at the read's length is its end, and no error: the
+     * last piece of a transfer that isn't whole packets (2.3) */
+    assert_int_equal(cm_transport_read(buf, PACKET + 100), PB_OK);
+    usb_host_send(data, PACKET + 100);
+    assert_int_equal(cm_transport_complete(), PB_OK);
+    assert_memory_equal(buf, data, PACKET + 100);
+
+    /* An empty frame is a short packet too */
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    usb_host_send(data, 0);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_IO);
+}
+
 /* usb.md 2.3, 2.4: a write is done when the host has read all of it */
 static void test_write(void **state)
 {
@@ -1214,6 +1270,7 @@ int main(void)
         cmocka_unit_test(test_strings),
         cmocka_unit_test(test_serial_number_without_an_identity),
         cmocka_unit_test(test_read),
+        cmocka_unit_test(test_short_frame_is_lost),
         cmocka_unit_test(test_write),
         cmocka_unit_test(test_request_while_waiting_for_a_command),
         cmocka_unit_test(test_request_during_a_read),

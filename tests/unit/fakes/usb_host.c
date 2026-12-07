@@ -24,6 +24,7 @@ struct xfer {
     size_t done; /* Bytes that moved */
     size_t *received; /* A transfer that a short packet may end (usb.md 4.5) */
     bool ended; /* A short packet ended it */
+    bool failed; /* A short packet before its length ended it (usb.md 4.3) */
 };
 
 static struct usb_host_config config;
@@ -91,13 +92,20 @@ static void pump(void)
             n = out_fifo_length;
 
         /* A short packet ends a transfer that takes one (usb.md 4.5). One
-         * that doesn't goes on: no driver reports it (F-137) */
+         * that doesn't is done at exactly its length: a short packet before
+         * that is its error (usb.md 4.3), one at its length is its end */
         if (x->received != NULL && out_short_count > 0 && out_short[0] <= n) {
             n = out_short[0];
             x->ended = true;
+        } else if (x->received == NULL && out_short_count > 0 &&
+                   out_short[0] < x->length - x->done) {
+            n = out_short[0];
+            x->ended = true;
+            x->failed = true;
         }
 
-        if (n == 0)
+        /* Nothing to move, unless an empty packet ended the transfer */
+        if (n == 0 && !x->ended)
             continue;
 
         memcpy(x->buf + x->done, out_fifo, n);
@@ -216,6 +224,12 @@ static int hal_xfer_complete(usb_ep_t ep)
 
     x->active = false;
     x->ended = false;
+
+    if (x->failed) {
+        x->failed = false;
+        return -PB_ERR_IO;
+    }
+
     return PB_OK;
 }
 
@@ -428,13 +442,13 @@ void usb_host_send(const void *data, size_t length)
     if (length > sizeof(out_fifo) - out_fifo_length)
         length = sizeof(out_fifo) - out_fifo_length;
 
-    if (length == 0)
-        return;
+    if (length > 0)
+        memcpy(out_fifo + out_fifo_length, data, length);
 
-    memcpy(out_fifo + out_fifo_length, data, length);
     out_fifo_length += length;
 
-    if (length % USB_HOST_PACKET != 0 && out_short_count < ARRAY_SIZE(out_short))
+    /* A transfer of 0 bytes is one empty packet, a short one */
+    if ((length == 0 || length % USB_HOST_PACKET != 0) && out_short_count < ARRAY_SIZE(out_short))
         out_short[out_short_count++] = out_fifo_length;
 
     pump();
