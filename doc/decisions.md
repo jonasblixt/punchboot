@@ -126,6 +126,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-106 | The generic handover's block                     | In force                                           |
 | D-107 | A write erases; `PART_ERASE_BLOCKS`              | In force                                           |
 | D-108 | Command mode's buffers have one owner            | In force                                           |
+| D-109 | `prepare()` gets bpak's header, for now          | In force; narrows D-018 for that one argument      |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2554,3 +2555,36 @@ refused had no meaning to keep: a write of a buffer the host didn't fill, or of 
 sent, wrote whatever the buffer's last user left. One thing a host could do on purpose goes
 with it, a copy on the device (a stream read, then a write of that buffer to another
 partition): no released host does it, and the bytes go through the host.
+
+## D-109: `prepare()` gets bpak's header, for now (2026-12-07)
+
+From the review of the boot flow (R06): what 3.0.0 leaves open for another image format
+(`boot.md` 4.4, D-044), and what it would close.
+
+Open, and left as it is: on storage bpak's header is a partition's last 4 KiB and another format
+can be told from it at the partition's start; on the wire the `*_BPAK` commands keep meaning
+bpak and another format gets its own (D-060); the part ids a board names and the key ids are
+32-bit numbers that another format can keep; the core and the handovers in the tree read
+bpak's header directly, which is inside pb and can change in any release (D-044); the board's
+DT hook gets no header.
+
+One place of the porting API carries bpak's type: the handover's and the delivery's `prepare()`
+get a `struct bpak_header *` (`boot/handover.h`). The major version is for the porting API
+(D-018), so after 3.0.0 that argument could only change with the next major version.
+
+Decided:
+
+- **Nothing changes in the code for 3.0.0.** No image handle is put between the format and the
+  handovers now: it would touch every handover late in the release, for a format that isn't
+  designed.
+- **That argument isn't promised through 3.x.** It is bpak's header today and changes when
+  another image format comes, which may be in a minor release. `board.md` 2.7,
+  `migration-3.0.md` 2 and `handover.h` say so. This is the one exception to D-018.
+- `boot_image_get_bpak_header()` keeps its name and its meaning: bpak's header, and NULL for an
+  image of another format.
+
+Who it concerns: a handover or a delivery outside the tree. A board uses the ones in the tree
+through their macros and gives part ids, and isn't touched by the change.
+
+Not taken: a `struct boot_image` with accessors before the tag (the handovers' five files, their
+tests and three documents), and the format's interface in the core, which comes with the format.

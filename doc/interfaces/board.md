@@ -302,6 +302,10 @@ and never by the image.
 - The parts are named by the image format's ids (`boot.md` 4.4): for bpak `bpak_id()` of the
   part's name. They are in the handover's configuration, which is the handover's to change when
   a second format comes, not `struct board`'s.
+- A handover or a delivery outside the tree implements `struct boot_handover_ops` or
+  `struct boot_delivery_ops` (`boot/handover.h`). Their `prepare()` gets bpak's header today.
+  That argument changes when a second image format comes, which may be in a minor release: it
+  is the one part of the porting API that isn't promised through 3.x (D-109).
 
 Set up last, and also after a failed step (2.1).
 

@@ -97,6 +97,9 @@ struct boot_handover_ops {
      * The entry and the arguments for the image 'hdr' was verified for, and
      * what the next stage reads in memory, with pb's information 'info' in
      * the handover's format. 'next' is all zero when it is called.
+     *
+     * 'hdr' is bpak's header today. The argument changes when another image
+     * format comes, which may be in a minor release (D-109).
      */
     int (*prepare)(struct bpak_header *hdr,
                    const struct boot_info *info,
@@ -114,7 +117,8 @@ struct boot_delivery_ops {
      * asks when the boot is set up, and refuses a board whose two don't go
      * together (-PB_ERR_PARAM). NULL: any handover */
     bool (*takes)(const struct boot_handover_ops *handover);
-    /** After the handover's prepare: what the delivery itself needs of the image */
+    /** After the handover's prepare: what the delivery itself needs of the
+     * image. 'hdr' as in the handover's prepare: bpak's today (D-109) */
     int (*prepare)(struct bpak_header *hdr, const struct boot_handover_entry *next);
     /** Start the next stage with 'next'. Returns only when that failed */
     void (*jump)(const struct boot_handover_entry *next);

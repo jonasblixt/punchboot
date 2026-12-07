@@ -203,8 +203,12 @@ static const struct boot_ab_state_config boot_state_cfg = {
   hook that only set `bootargs` goes. One that does more stays, and finds the command line
   written. A command line without the DT's part is refused. Without one the image's DT keeps its
   own `bootargs`.
+- A handover or a delivery of your own (`struct boot_handover_ops`, `struct boot_delivery_ops`
+  in `boot/handover.h`): its `prepare()` gets bpak's header. Expect that argument to change
+  when pb gets a second image format, which may be in a minor release. Nothing else of the
+  porting API is planned to change before the next major version.
 
-Rests on: D-046, D-078, `board.md` 1, 2.4, 2.5 and 2.7.
+Rests on: D-046, D-078, D-109, `board.md` 1, 2.4, 2.5 and 2.7.
 
 ## 3. TF-A is a delivery
 
