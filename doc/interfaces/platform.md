@@ -487,6 +487,13 @@ list, one per word (D-094). The platform's header gives each word's index, `<P>_
 `read_status` reads the words for the state, as the ROM does. The configuration is the board's
 fuses and nothing else: `struct slc_ops` has no `set_configuration` (D-095).
 
+`read_status` returns one of the four states (`SLC_NOT_CONFIGURED`, `SLC_CONFIGURATION`,
+`SLC_CONFIGURATION_LOCKED`, `SLC_EOL`), or an error when the state can't be read. It never
+returns `-PB_ERR_NOT_SUPPORTED`: that is the core's answer for a platform without `read_status`,
+a build without a life cycle, and the one error command mode's gate is open for
+(`command-mode.md` 3.2). Every other value, an error or a number that is no state, closes the
+gate.
+
 `fuse_write` reads the word back after the write, from the array and not from a copy taken at
 reset, and fails with `-PB_ERR_IO` when a bit it set isn't there (D-092, F-166); the command
 that wrote fails with it. A SoC that can't read back says why in its port's document: the
