@@ -105,7 +105,7 @@ static int auth_read_data(const struct pb_command_authenticate *auth_cmd, bool *
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
     cm_write(&cm_result, sizeof(cm_result));
 
-    return cm_read(cm_buffer[0], CM_DATA_XFER_SIZE);
+    return cm_read(cm_buffer_take(0), CM_DATA_XFER_SIZE);
 }
 
 #define CM_AUTH_FAILED_DELAY_US 1000000
@@ -154,7 +154,7 @@ int cm_cmd_auth(void)
         if (rc == PB_OK) {
             unsigned int arrived = plat_get_us_tick();
 
-            rc = auth_token(auth_cmd->key_id, cm_buffer[0], auth_cmd->size);
+            rc = auth_token(auth_cmd->key_id, cm_buffer_take(0), auth_cmd->size);
 
             if (rc != PB_OK)
                 auth_failed_wait(arrived);
@@ -176,7 +176,7 @@ int cm_cmd_auth(void)
         if (rc == PB_OK) {
             unsigned int arrived = plat_get_us_tick();
 
-            rc = cm_cfg->password_auth((char *)cm_buffer[0], auth_cmd->size);
+            rc = cm_cfg->password_auth((char *)cm_buffer_take(0), auth_cmd->size);
 
             if (rc != PB_OK)
                 auth_failed_wait(arrived);

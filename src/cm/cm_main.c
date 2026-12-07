@@ -23,7 +23,13 @@
 struct pb_command cm_cmd __section(".no_init") __aligned(64);
 struct pb_result cm_result __section(".no_init") __aligned(64);
 bool cm_authenticated = false;
-uint8_t cm_buffer[2][CM_BUF_SIZE] __section(".no_init") __aligned(4096);
+/*
+ * The buffers (command-mode.md 4.3, D-108): the stream's two, which are also
+ * the room of every command that needs some. They are all the memory command
+ * mode has for data, CM_BUF_SIZE each and one array: a handler gets one from
+ * cm_buffer_take() and never names the array.
+ */
+static uint8_t cm_buffer[CM_BUFFERS][CM_BUF_SIZE] __section(".no_init") __aligned(4096);
 
 /* What the handlers put in the buffers without a check at run time fits a
  * build's buffers: the 1024 bytes of AUTHENTICATE and of a board's request
@@ -130,6 +136,12 @@ void cm_request_reset_on_success(void)
  * reports an unplug and a bus reset (usb.md 2.4). The next host starts
  * without authentication and without a stream (5.4).
  */
+
+/* A buffer, for the command that runs to fill and use as its own */
+uint8_t *cm_buffer_take(unsigned int id)
+{
+    return cm_buffer[id];
+}
 
 static void cm_session_end(void)
 {

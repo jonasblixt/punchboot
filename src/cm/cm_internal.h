@@ -31,6 +31,8 @@
 #include <uuid.h>
 
 #define CM_BUF_SIZE       (CONFIG_CM_BUF_SIZE_KiB * 1024)
+/* The stream's buffers, which the caps report (command-mode.md 5.4) */
+#define CM_BUFFERS        2
 /* Hosts send authentication and named command data in one transfer of this
  * size, whatever the data's size */
 #define CM_DATA_XFER_SIZE 1024
@@ -39,13 +41,15 @@
 extern struct pb_command cm_cmd; /* The command that is run */
 extern struct pb_result cm_result; /* Its result */
 extern bool cm_authenticated;
-extern uint8_t cm_buffer[2][CM_BUF_SIZE]; /* The stream's buffers */
 extern slc_t cm_slc; /* The life cycle, as last read */
 extern uint8_t cm_hash[CRYPTO_MD_MAX_SZ];
 extern uuid_t cm_device_uu;
 extern const struct cm_config *cm_cfg;
 /* A command ended command mode: the task leaves when it is done */
 extern bool cm_leave_requested;
+
+/* The buffers (cm_main.c, command-mode.md 4.3): 'id' is below CM_BUFFERS */
+uint8_t *cm_buffer_take(unsigned int id);
 
 /* The transfers (cm_main.c, command-mode.md 4.4, 4.6) */
 int cm_error_to_wire(int error_code);

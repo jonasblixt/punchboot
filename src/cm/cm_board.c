@@ -25,7 +25,7 @@ int cm_cmd_board(void)
     LOG_DBG("Board command %x", board_cmd->command);
     memset(&board_result, 0, sizeof(board_result));
 
-    uint8_t *bfr = cm_buffer[0];
+    uint8_t *bfr = cm_buffer_take(0);
 
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
     cm_write(&cm_result, sizeof(cm_result));
@@ -48,7 +48,7 @@ int cm_cmd_board(void)
         return -PB_ERR_PARAM;
     }
 
-    uint8_t *bfr_response = cm_buffer[1];
+    uint8_t *bfr_response = cm_buffer_take(1);
 
     /* The response is at most what the host said it can take and at most a
      * buffer (command-mode.md 5.6): a host leaves a larger one on the link.
@@ -96,7 +96,7 @@ int cm_cmd_command_list(void)
 {
     struct pb_result_command_list list_result = { 0 };
     struct pb_result_command_list_entry *entries =
-        (struct pb_result_command_list_entry *)cm_buffer[0];
+        (struct pb_result_command_list_entry *)cm_buffer_take(0);
     size_t count;
     const struct cm_command *list = cm_commands(&count);
 
@@ -126,7 +126,7 @@ int cm_cmd_board_status(void)
 
     struct pb_result_board_status status_result = { 0 };
 
-    uint8_t *bfr_response = cm_buffer[0];
+    uint8_t *bfr_response = cm_buffer_take(0);
 
     size_t response_size = CM_BUF_SIZE;
     rc = cm_cfg->status(bfr_response, &response_size);

@@ -124,7 +124,7 @@ int cm_cmd_bpak_read(void)
 static int
 stream_check(uint8_t buffer_id, uint32_t size, uint64_t offset, uint8_t **bfr, lba_t *start_lba)
 {
-    if (buffer_id >= ARRAY_SIZE(cm_buffer) || size > sizeof(cm_buffer[0])) {
+    if (buffer_id >= CM_BUFFERS || size > CM_BUF_SIZE) {
         LOG_ERR("Invalid buffer %u or size %u", buffer_id, size);
         pb_wire_init_result(&cm_result, -PB_RESULT_NO_MEMORY);
         return -PB_ERR_MEM;
@@ -153,7 +153,7 @@ stream_check(uint8_t buffer_id, uint32_t size, uint64_t offset, uint8_t **bfr, l
         return -PB_ERR_PARAM;
     }
 
-    *bfr = cm_buffer[buffer_id];
+    *bfr = cm_buffer_take(buffer_id);
     *start_lba = (lba_t)lba;
     return PB_OK;
 }
@@ -513,7 +513,12 @@ int cm_cmd_part_tbl_read(void)
     LOG_DBG("TBL read");
     struct pb_result_part_table_read tbl_read_result = { 0 };
 
-    struct pb_result_part_table_entry *result_tbl = (struct pb_result_part_table_entry *)cm_buffer;
+    struct pb_result_part_table_entry *result_tbl;
+
+    /* The table is built in the two buffers as one: they are one array, and
+     * every entry of a build fits them (cm_main.c's assert) */
+    (void)cm_buffer_take(1);
+    result_tbl = (struct pb_result_part_table_entry *)cm_buffer_take(0);
 
     int entries = 0;
 
@@ -581,7 +586,7 @@ static int stream_prep_buffer(void)
 
     /* Hosts send the data whatever the first result says: it is read and
      * dropped, and the second result has the refusal (command-mode.md 4.4) */
-    if (stream_prep->size > CM_BUF_SIZE || stream_prep->id > 1) {
+    if (stream_prep->size > CM_BUF_SIZE || stream_prep->id >= CM_BUFFERS) {
         pb_wire_init_result(&cm_result, -PB_RESULT_NO_MEMORY);
         cm_write(&cm_result, sizeof(cm_result));
         (void)cm_drain(stream_prep->size);
@@ -592,9 +597,7 @@ static int stream_prep_buffer(void)
     pb_wire_init_result(&cm_result, PB_RESULT_OK);
     cm_write(&cm_result, sizeof(cm_result));
 
-    uint8_t *bfr = ((uint8_t *)cm_buffer) + (CM_BUF_SIZE * stream_prep->id);
-
-    return cm_read(bfr, stream_prep->size);
+    return cm_read(cm_buffer_take(stream_prep->id), stream_prep->size);
 }
 
 int cm_cmd_stream_final(void)

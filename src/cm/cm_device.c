@@ -22,6 +22,7 @@ int cm_cmd_log_read(void)
     uint32_t id = (log_cmd->log != 0) ? log_cmd->log : PB_LOG_ID_PB;
     const struct log_source *src = log_source_get(id);
     uint32_t head, oldest, position;
+    uint8_t *bfr;
     int rc;
 
     LOG_DBG("Log %x read %" PRIu32 ", %" PRIu32, id, log_cmd->position, log_cmd->size);
@@ -33,6 +34,8 @@ int cm_cmd_log_read(void)
         return rc;
     }
 
+    bfr = cm_buffer_take(0);
+
     /* Nothing may print between here and the read: a new line in a full
      * RAM log moves the oldest byte */
     head = src->head();
@@ -43,8 +46,7 @@ int cm_cmd_log_read(void)
     log_result.position = position;
     log_result.head = head;
     log_result.log = id;
-    log_result.size =
-        src->read(position - oldest, cm_buffer[0], MIN(log_cmd->size, (uint32_t)CM_BUF_SIZE));
+    log_result.size = src->read(position - oldest, bfr, MIN(log_cmd->size, (uint32_t)CM_BUF_SIZE));
 
     pb_wire_init_result2(&cm_result, PB_RESULT_OK, &log_result, sizeof(log_result));
 
@@ -53,7 +55,7 @@ int cm_cmd_log_read(void)
         return PB_OK;
 
     cm_write(&cm_result, sizeof(cm_result));
-    rc = cm_write(cm_buffer[0], log_result.size);
+    rc = cm_write(bfr, log_result.size);
     pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
     return rc;
 }
@@ -76,7 +78,7 @@ int cm_cmd_read_caps(void)
 {
     LOG_INFO("Read caps");
     struct pb_result_device_caps caps = { 0 };
-    caps.stream_no_of_buffers = 2;
+    caps.stream_no_of_buffers = CM_BUFFERS;
     caps.stream_buffer_size = CM_BUF_SIZE;
     caps.chunk_transfer_max_bytes = CM_BUF_SIZE;
     /* pb's timeout for a transfer (command-mode.md 4.6). The erase's stays
