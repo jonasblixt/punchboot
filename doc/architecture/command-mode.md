@@ -252,6 +252,10 @@ transfer of 1024 bytes (4.4). Methods are added, never changed (`security.md` 4.
   authenticated stays so, and the answer isn't delayed.
 - **Secrets**: the data is compared whole and in constant time, and never logged
   (`security.md` 4.10, F-004). The buffer that held it is not sent to a host (4.3).
+- **The data isn't kept.** Its 1024 bytes are cleared after the check, whatever the verdict and
+  with every method: a token doesn't expire, and the buffer is every later command's, and the
+  next stage's memory after a boot. When the read of the data is lost, what came of it is
+  cleared when the next session starts.
 - A device that is open accepts `AUTHENTICATE` like any command; it changes nothing a host
   notices.
 
@@ -314,7 +318,7 @@ Host input is untrusted in every life cycle state, authenticated or not (`securi
   `STREAM_PREPARE_BUFFER` in this session. Every other use of a buffer makes that none, and
   so does the session's end. A stream write writes those bytes and no others (5.4).
 - The buffers aren't cleared between sessions: nothing sends their old content, and nothing
-  writes it.
+  writes it. The authentication's data is cleared all the same (3.3).
 - Secrets are never sent and never logged (`security.md` 4.10).
 
 ### 4.4 Sequences
