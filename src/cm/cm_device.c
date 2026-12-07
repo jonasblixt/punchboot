@@ -21,7 +21,7 @@ int cm_cmd_log_read(void)
     struct pb_result_log_read log_result = { 0 };
     uint32_t id = (log_cmd->log != 0) ? log_cmd->log : PB_LOG_ID_PB;
     const struct log_source *src = log_source_get(id);
-    uint32_t head, oldest, position;
+    uint32_t head, oldest, position, asked;
     uint8_t *bfr;
     int rc;
 
@@ -46,7 +46,14 @@ int cm_cmd_log_read(void)
     log_result.position = position;
     log_result.head = head;
     log_result.log = id;
-    log_result.size = src->read(position - oldest, bfr, MIN(log_cmd->size, (uint32_t)CM_BUF_SIZE));
+    asked = MIN(log_cmd->size, (uint32_t)CM_BUF_SIZE);
+    log_result.size = src->read(position - oldest, bfr, asked);
+
+    /* A source that says it read more than it was asked for: what is sent is
+     * at most what was asked, as for the board's status and a named command's
+     * response. The rest would be the buffer's old bytes, or past its end */
+    if (log_result.size > asked)
+        log_result.size = asked;
 
     pb_wire_init_result2(&cm_result, PB_RESULT_OK, &log_result, sizeof(log_result));
 

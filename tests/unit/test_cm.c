@@ -4851,13 +4851,16 @@ static size_t static_length(void)
     return sizeof(static_text) - 1;
 }
 
+/* A source that reports more bytes than it was asked for */
+static bool static_reads_too_much;
+
 static size_t static_read(size_t offset, void *buf, size_t length)
 {
     if (offset >= sizeof(static_text) - 1)
         return 0;
     length = MIN(length, sizeof(static_text) - 1 - offset);
     memcpy(buf, &static_text[offset], length);
-    return length;
+    return static_reads_too_much ? length + 4096 : length;
 }
 
 static const struct log_source static_log = {
@@ -4918,6 +4921,27 @@ static void test_log_select(void **state)
     assert_int_equal(lr->log, PB_LOG_ID_LIST);
     assert_int_equal(lr->size, sizeof(list) - 1);
     assert_memory_equal(expect_data(sizeof(list) - 1), list, sizeof(list) - 1);
+    expect_result(PB_RESULT_OK);
+    expect_end();
+}
+
+/* F-490: the count a source's read() returns went out as the size without a
+ * look at what was asked. A board's source that returns more sent the
+ * buffer's old bytes, or read past it: the size is cut to what was asked */
+static void test_log_read_size_is_cut(void **state)
+{
+    const struct pb_result_log_read *lr;
+    (void)state;
+
+    assert_int_equal(log_source_register(&static_log), PB_OK);
+    static_reads_too_much = true;
+    host_log_read_from(log_id("test"), 0, 4);
+    run();
+    static_reads_too_much = false;
+
+    lr = expect_log_result();
+    assert_int_equal(lr->size, 4);
+    assert_memory_equal(expect_data(4), "stat", 4);
     expect_result(PB_RESULT_OK);
     expect_end();
 }
@@ -5545,6 +5569,7 @@ int main(void)
         CM_TEST(test_log_read_wrapped),
         CM_TEST(test_log_read_requires_auth),
         CM_TEST(test_log_select),
+        CM_TEST(test_log_read_size_is_cut),
         CM_TEST(test_log_source_full),
         CM_TEST(test_gate_open_sessions),
         CM_TEST(test_gate_refused_sessions),
