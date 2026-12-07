@@ -34,6 +34,20 @@ Before authentication, on a locked device:
 - A failed authentication is answered one second after its data arrived (D-058).
 - The MEK's and the DXL EVK's example password is compared whole. A prefix of it opened them
   before.
+- A device whose life cycle can't be read is closed, as a locked one: a fuse read that fails,
+  a board whose set up failed before the life cycle's, a value that is no state. Before, such
+  a device was open.
+- A refused `BOARD_COMMAND` or `STREAM_PREPARE_BUFFER` reads the data that the host sends
+  whatever the first result says, and answers a second time, so the session stays in step.
+  Before, the data was read as commands.
+- **Fixed: the device's identifier sent bytes of the last transfer.** The reserved bytes of
+  `DEVICE_IDENTIFIER_READ`'s answer are zero. Before 3.0.0 they were 23 bytes of what the
+  device read last into its first buffer, sent to a host without authentication: after an
+  authentication, bytes 32 to 54 of the token or the password.
+- An `AUTHENTICATE` with a size of 0 or above 1024, or with a method the build doesn't have,
+  is refused before its data and leaves the session as it was. Before, it ended an
+  authenticated session.
+- The token or the password isn't kept in the device's memory after it is checked.
 
 Partitions:
 
@@ -76,6 +90,20 @@ Partitions:
   partitions and its A/B state (the MEK and the DXL EVK only the A/B state); before, no
   partition at all (D-092).
 - A command timeout of an MMC or SD card answers `TIMEOUT`.
+- **Fixed: a stream read or write without `STREAM_INITIALIZE`** answers
+  `STREAM_NOT_INITIALIZED`. A 2.7.1 device read or wrote its first block device where no
+  partition was selected.
+- The stream ends with the session: the next host starts without one. Before, it had the
+  partition the last host selected.
+- `part verify` leaves the stream on its partition. Before, the stream was on the partition
+  that was verified.
+- `part verify` with a size past the partition's end answers `INVALID_ARGUMENT` before
+  anything is hashed. It answered `PART_VERIFY_FAILED`, after the device had hashed up to the
+  whole partition.
+- A `STREAM_PREPARE_BUFFER` that is refused for its size or its buffer id reads the data the
+  host sends anyway and answers a second time. Before, the data was read as commands.
+- `PART_TBL_READ`'s entries have their reserved bytes zero, and the list has every partition.
+  A 2.7.1 device's list ended at the first handle that wasn't in use.
 
 On an i.MX8MQ B1 (rev 2.1) or later:
 
@@ -100,6 +128,9 @@ Boot:
   and the header's result has the refusal (D-058).
 - When a board's hook stops a boot that the host started before the device has left the bus,
   the host gets an error and the device stays in command mode. It reset.
+- A boot the host started that returns after the device has left the bus, or whose disconnect
+  fails, resets the device: nothing is read from a transport that is gone.
+- `boot part` doesn't jump when its OK couldn't be sent: the host is gone, and tries again.
 
 The life cycle on the i.MX8M:
 
@@ -143,6 +174,10 @@ Named commands (D-076):
   firmware, the lines pb logs at boot after the banner (D-077).
 - The MEK's, the DXL EVK's and jiffy's `board status` answers "Board status OK!". What they
   printed is in `info` (D-077).
+- A board's status that fails is answered once. It was answered three times.
+- A named command's response is at most the `response_buffer_size` the host sent; what the
+  command reports beyond that isn't sent. Before, the host left the rest on the link.
+- A named command isn't run when its first result couldn't be sent: the host is gone.
 
 Logs: `punchboot log` reads pb's own log, `punchboot log <name>` another of the device's, and
 `punchboot log --list` names them. A device without the command answers `INVALID_COMMAND`
@@ -156,6 +191,27 @@ The session:
 - A host that sets the device's address or its configuration again has started over: the
   session and its authentication end. `punchboot` doesn't do that between two
   invocations.
+- A device that can't read its UUID has no command mode, in every life cycle state: it resets,
+  and is recovered through the ROM. **Fixed with it:** a 2.7.1 device ignored the error, and
+  its USB serial number was 16 bytes of pb's stack as text.
+- After 16 starts of the transport in a row without a command the device resets. A transport
+  that never worked was restarted for ever.
+- When the transport is restarted the device leaves the bus first, so the host sees a new
+  device.
+
+USB control requests:
+
+- **Fixed: a request during a transfer shifted its data.** A control request that comes while
+  a bulk transfer runs is answered, and the transfer goes on where it was. A 2.7.1 device
+  cancelled the transfer and started it again from its first byte, so `lsusb -v` during a
+  `part write` shifted the data.
+- A request the device doesn't know is stalled, and the host goes on at once. It got no
+  answer, and the host waited out its timeout. Three requests that were answered are stalled
+  too: the debug descriptor, `SET_IDLE`, and a string index the device doesn't have (D-073).
+- `GET_CONFIGURATION`, `GET_INTERFACE`, and `GET_STATUS` of the interface and of the endpoints
+  are answered (D-090).
+- A reply the host doesn't take is given up after 500 ms. A 2.7.1 device waited for ever,
+  with nothing kicking the watchdog.
 
 The host tools (`pip install punchboot`):
 
@@ -281,6 +337,8 @@ can change by mistake that a device in the field relies on. Then check:
 
 ### Known
 
+- **High speed USB only.** A full speed bus or hub isn't supported, and what a device does
+  there isn't tested (D-072).
 - **Mbed TLS 3.4.0**, the software backend's, gets no fixes upstream any more: 3.4 isn't a
   long term support branch, and 3.5.0 followed it in 2023. 3.0.0 ships with it, the boards
   that use it are the RT1060 EVK's builds; it is to be replaced, with what replaces it
