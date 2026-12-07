@@ -106,15 +106,21 @@ has no host (`system.md` 2).
 On the task's first call, in this order:
 
 1. `plat_cm_init()`: the USB device port (`platform.md` 3.10).
-2. What only command mode reads: the logs' sources that aren't pb's own (5.7).
+2. What only command mode reads: the logs' sources that aren't pb's own (5.7). What the
+   platform recorded (`platform.md` 3.8) is written to pb's log once, when the set up starts,
+   for a host to read there.
 3. The board's data that command mode uses is checked (`board.md` 3), and the list of named
    commands (5.6).
 4. The life cycle is read, for the gate (3.2). A read that fails is not a failure of the set up:
    the life cycle is unknown and the gate is closed (`security.md` 4.4).
-5. The transport is started.
+5. The device's identity is read (`platform.md` 3.7): what `DEVICE_IDENTIFIER_READ` answers,
+   and what a token is a signature over (3.3).
+6. The transport is started.
 
-A failure in 1, 3 or 5: no command mode. The task ends the loop and pb resets
-(`platform.md` 3.10, `board.md` 3).
+A failure in 1, 3, 5 or 6: no command mode. The task ends the loop and pb resets
+(`platform.md` 3.10, `board.md` 3). A device that can't read its identity has no command mode
+in any life cycle state, an open one too: a nil UUID is no identity, and a token over it would
+be every such device's. Such a device is recovered through the ROM.
 
 Command mode also runs after a failed `board_setup()` (`board.md` 2.1), so it relies on what
 `plat_init()` set up and on nothing of the board's that wasn't checked. It doesn't run after a
@@ -548,8 +554,8 @@ and no board in the tree set the flag.
   When the new table changes them, a write, an erase or an activation of one answers `ERROR`
   until the reset, and the log says pb must be reset (`bio.md` 4). The layout that is on the
   device changes nothing. A failure may leave the device without a valid table; command mode
-  still runs (`board.md` 2.1) and the install is run again. It isn't retired, whatever the comment in
-  `cm_main.c` and F-032 say: `board.md` 2.1 and 2.4 rely on it.
+  still runs (`board.md` 2.1) and the install is run again. It is in use and isn't retired:
+  `board.md` 2.1 and 2.4 rely on it.
 - **`PART_ERASE_BLOCKS`** (D-107): how a host erases a partition, or a part of one, without
   knowing the medium. A write needs no erase before it: the device erases what it writes
   (5.4).
@@ -627,6 +633,7 @@ The flow is `boot.md` 6's, a stop in it `board.md` 5.4's. Here: what the host se
 | Command         | Means                                                              |
 | --------------- | ------------------------------------------------------------------ |
 | `BOOT_PART`     | Boots the partition the host names, one of the policy's candidates |
+|                 | With the nil UUID: the policy's candidates in turn (`boot.md` 6)   |
 | `BOOT_BPAK`     | Boots the bpak image the host sends (5.9)                          |
 | `PART_ACTIVATE` | The policy's: which system boots next (`boot.md` 3.4)              |
 | `BOOT_STATUS`   | The policy's: which system is active (`boot.md` 3.4)               |
