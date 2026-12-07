@@ -60,8 +60,10 @@ lists the logs, others (e.g. `rom`) depend on the board. The result's field echo
 device read, so it needs no capability bit:
 
 - Old host, new device: the old host sends 0 and gets pb's log, as before.
-- New host, old device: the old device ignores `rz` and reads pb's log, with a `log` of 0 in
-  the result. A host that asked for another log reads and drops the data, and reports that the
+- New host, a device with the command and without the field: no release is one. 3.0.0 is the
+  first release with `LOG_READ`; a build from `master` before it (2.8.0, never tagged) has the
+  command without the field. It ignores `rz` and reads pb's log, with a `log` of 0 in the
+  result. A host that asked for another log reads and drops the data, and reports that the
   device doesn't have it. The host sends 0, not `PB_LOG_ID_PB`, for pb's log, so its bytes are
   the ones released hosts send (the transcripts check it).
 - Devices older than the command answer `-PB_RESULT_INVALID_COMMAND`, and a device without the

@@ -329,8 +329,8 @@ PACK(struct pb_result_device_identifier {
  */
 PACK(struct pb_result_slc {
     uint8_t slc; /*!< SLC state */
-    uint16_t unrevocable; /*!< Bit n: active key n of the key status can't be revoked. 0 from a
-                             device before 3.0.0 */
+    uint16_t unrevocable; /*!< Bit n: active key n of the key status can't be revoked. 16 bits
+                             for the key status' 16 slots. 0 from a device before 3.0.0 */
     uint8_t rz[29]; /*!< Reserved */
 });
 
@@ -455,8 +455,12 @@ PACK(struct pb_result_boot_status {
  *
  * Devices without the log answer -PB_RESULT_NOT_FOUND, devices without a RAM
  * log answer -PB_RESULT_NOT_SUPPORTED for pb's log, and devices older than this
- * command -PB_RESULT_INVALID_COMMAND. Devices older than the 'log' field read
- * pb's log whatever it says and answer with a 'log' of 0.
+ * command -PB_RESULT_INVALID_COMMAND.
+ *
+ * 3.0.0 is the first release with this command. No released device has it
+ * without the 'log' field: a build from master before 3.0.0 (2.8.0, never
+ * released) does, reads pb's log whatever the field says and answers with a
+ * 'log' of 0.
  */
 PACK(struct pb_command_log_read {
     uint32_t position; /*!< Position of the first byte to read */
@@ -475,8 +479,8 @@ PACK(struct pb_result_log_read {
     uint32_t size; /*!< Bytes to read after the result structure */
     uint32_t head; /*!< Bytes written to the log so far, the position after
                         the newest byte */
-    uint32_t log; /*!< The log that was read, pb_id() of its name. 0 from
-                       devices older than the field, which only read pb's log */
+    uint32_t log; /*!< The log that was read, pb_id() of its name. 0 from a
+                       build of master before 3.0.0, which only reads pb's log */
     uint8_t rz[16]; /*!< Reserved */
 });
 
