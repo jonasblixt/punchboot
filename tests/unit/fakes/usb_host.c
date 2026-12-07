@@ -48,6 +48,9 @@ static size_t out_short_count;
 /* Off the bus, or a bus reset: what the controller forgets */
 /* The host doesn't take endpoint 0's replies (usb_host_hold_ep0_in()) */
 static bool ep0_in_held;
+/* The data stage that was started last: where the stack's reply is */
+static const uint8_t *ep0_in_buf;
+static size_t ep0_in_length;
 
 static void controller_reset(void)
 {
@@ -137,6 +140,8 @@ static int hal_xfer_start(usb_ep_t ep, void *buf, size_t length)
         if (in_control && EP_IS_IN(ep) && length > 0) {
             reply.length = length < sizeof(reply.data) ? length : sizeof(reply.data);
             memcpy(reply.data, buf, reply.length);
+            ep0_in_buf = buf;
+            ep0_in_length = reply.length;
         }
 
         return PB_OK;
@@ -331,6 +336,8 @@ void usb_host_reset(const struct usb_host_config *cfg)
     next_poll_rc = PB_OK;
     next_status_rc = PB_OK;
     ep0_in_held = false;
+    ep0_in_buf = NULL;
+    ep0_in_length = 0;
     controller_reset();
 
     if (cfg != NULL)
@@ -365,6 +372,17 @@ void usb_host_fail_next_status(int rc)
 void usb_host_hold_ep0_in(bool held)
 {
     ep0_in_held = held;
+}
+
+void usb_host_take_ep0_in(void)
+{
+    memset(&reply, 0, sizeof(reply));
+
+    if (ep0_in_buf == NULL)
+        return;
+
+    reply.length = ep0_in_length;
+    memcpy(reply.data, ep0_in_buf, ep0_in_length);
 }
 
 void usb_host_request(uint8_t request_type,

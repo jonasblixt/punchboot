@@ -224,12 +224,17 @@ static bool known_interface(uint16_t index)
     return enumerated && index == cls_config->desc->interface.bInterfaceNumber;
 }
 
+/* GET_STATUS's two bytes, and GET_CONFIGURATION's and GET_INTERFACE's one,
+ * where the answer is 0. Not on the C stack: a reply the host doesn't take
+ * is given up and stays in the controller, which sends what is at its
+ * address when the host takes it after all (usb.md 5) */
+static const uint8_t ep0_zeros[2];
+
 static int usbd_enumerate(struct usb_setup_packet *setup)
 {
     int rc = -PB_ERR;
     uint16_t length = 0;
-    uint16_t device_status = 0;
-    uint8_t value = 0;
+    const uint8_t *value;
     uint16_t request;
 
     request = (setup->bRequestType << 8) | setup->bRequest;
@@ -327,22 +332,23 @@ static int usbd_enumerate(struct usb_setup_packet *setup)
             rc = ep0_unknown(setup);
             break;
         }
-        length = MIN(setup->wLength, (uint16_t)sizeof(device_status));
-        rc = ep0_tx(&device_status, length);
+        length = MIN(setup->wLength, (uint16_t)sizeof(ep0_zeros));
+        rc = ep0_tx(ep0_zeros, length);
     } break;
     case USB_GET_CONFIGURATION: {
         /* 0 before the device is configured */
-        value = enumerated ? cls_config->desc->config.bConfigurationValue : 0;
-        length = MIN(setup->wLength, (uint16_t)sizeof(value));
-        rc = ep0_tx(&value, length);
+        value = enumerated ? &cls_config->desc->config.bConfigurationValue : ep0_zeros;
+        length = MIN(setup->wLength, (uint16_t)sizeof(*value));
+        rc = ep0_tx(value, length);
     } break;
     case USB_GET_INTERFACE: {
         if (!known_interface(setup->wIndex)) {
             rc = ep0_unknown(setup);
             break;
         }
-        length = MIN(setup->wLength, (uint16_t)sizeof(value));
-        rc = ep0_tx(&value, length);
+        /* The one alternate setting there is */
+        length = MIN(setup->wLength, (uint16_t)sizeof(ep0_zeros[0]));
+        rc = ep0_tx(ep0_zeros, length);
     } break;
     case USB_GET_VENDOR: {
         LOG_DBG("Get vendor specific descriptor");

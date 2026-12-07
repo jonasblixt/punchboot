@@ -1079,6 +1079,64 @@ static void test_data_stage_given_up(void **state)
     fake_us_tick_step = step;
 }
 
+/* Something else runs on the C stack */
+static void __attribute__((noinline)) use_the_stack(void)
+{
+    volatile uint8_t junk[4096];
+
+    for (size_t i = 0; i < sizeof(junk); i++)
+        junk[i] = 0xa5;
+}
+
+/* usb.md 5: what the stack sends on endpoint 0 isn't changed until it is
+ * sent. A reply the host doesn't take is given up and stays in the
+ * controller; a host that takes it after that gets the reply, where
+ * GET_STATUS, GET_CONFIGURATION and GET_INTERFACE sent what the C stack
+ * held by then */
+static void test_reply_taken_late(void **state)
+{
+    unsigned int step = fake_us_tick_step;
+
+    (void)state;
+    fake_us_tick_step = 1000;
+    start(NULL);
+
+    usb_host_hold_ep0_in(true);
+    usb_host_request(USB_HOST_REQ_IN, USB_HOST_GET_STATUS, 0, 0, 2);
+    assert_int_equal(cm_transport_connect(), -PB_ERR_AGAIN);
+    use_the_stack();
+    usb_host_take_ep0_in();
+    assert_int_equal(usb_host_reply()->length, 2);
+    assert_int_equal(usb_host_reply()->data[0], 0);
+    assert_int_equal(usb_host_reply()->data[1], 0);
+    usb_host_hold_ep0_in(false);
+    enumerate();
+
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    usb_host_hold_ep0_in(true);
+    usb_host_request(USB_HOST_REQ_IN, USB_HOST_GET_CONFIGURATION, 0, 0, 1);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_TIMEOUT);
+    use_the_stack();
+    usb_host_take_ep0_in();
+    assert_int_equal(usb_host_reply()->length, 1);
+    assert_int_equal(usb_host_reply()->data[0], 1);
+    usb_host_hold_ep0_in(false);
+
+    start(NULL);
+    enumerate();
+    assert_int_equal(cm_transport_read(buf, PACKET), PB_OK);
+    usb_host_hold_ep0_in(true);
+    usb_host_request(USB_HOST_REQ_IN | USB_HOST_REQ_INTERFACE, USB_HOST_GET_INTERFACE, 0, 0, 1);
+    assert_int_equal(cm_transport_complete(), -PB_ERR_TIMEOUT);
+    use_the_stack();
+    usb_host_take_ep0_in();
+    assert_int_equal(usb_host_reply()->length, 1);
+    assert_int_equal(usb_host_reply()->data[0], 0);
+    usb_host_hold_ep0_in(false);
+
+    fake_us_tick_step = step;
+}
+
 /* D-073: SET_IDLE, a request of another class, is refused: stalled, and
  * without a stall left unanswered like any other. F-422: once answered,
  * the stack asked for an OUT status stage after it, which the host never
@@ -1176,6 +1234,7 @@ int main(void)
         cmocka_unit_test(test_set_configuration_stalled),
         cmocka_unit_test(test_control_transfer_given_up),
         cmocka_unit_test(test_data_stage_given_up),
+        cmocka_unit_test(test_reply_taken_late),
         cmocka_unit_test(test_set_idle),
         cmocka_unit_test(test_unknown_string),
     };

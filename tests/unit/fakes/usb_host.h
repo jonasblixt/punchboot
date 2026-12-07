@@ -98,6 +98,11 @@ void usb_host_fail_next_status(int rc);
  * (true): its data stage stays pending, as after a reset or an unplug */
 void usb_host_hold_ep0_in(bool held);
 
+/* The host takes the reply it left (usb_host_hold_ep0_in()) after the stack
+ * gave the request up: the transfer stayed in the controller, which sends
+ * what is at its address now (usb.md 5). The reply is those bytes */
+void usb_host_take_ep0_in(void);
+
 /* The host sends a SETUP. The one before it, if the stack didn't take it, is
  * replaced (usb.md 4.4) */
 void usb_host_request(uint8_t request_type,
