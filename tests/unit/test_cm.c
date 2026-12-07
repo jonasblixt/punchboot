@@ -3512,6 +3512,32 @@ static void test_boot_part(void **state)
     assert_int_equal(leaves(), 1);
 }
 
+/* F-493: BOOT_PART's OK can't be sent, so the host is gone. No jump for
+ * it: the session is over, the transport is restarted and the host tries
+ * again (command-mode.md 4.4, 5.5) */
+static void test_boot_part_after_a_lost_ok(void **state)
+{
+    struct pb_command_boot_part req = { .verbose = 0 };
+    (void)state;
+
+    memcpy(req.uuid, UU_RW, 16);
+    fake_boot.load_rc = PB_OK;
+    t.max_inits = 2;
+    t.lose_write = 1;
+    host_cmd(PB_CMD_BOOT_PART, &req, sizeof(req));
+    /* The next host */
+    host_cmd(PB_CMD_BOOTLOADER_VERSION_READ, NULL, 0);
+    run();
+
+    /* Nothing of the boot arrived, and the next host was served: the
+     * transport was restarted */
+    expect_result(PB_RESULT_OK);
+    expect_end();
+    assert_int_equal(fake_boot.load_calls, 1);
+    assert_int_equal(fake_boot.jump_calls, 0);
+    assert_int_equal(leaves(), 0);
+}
+
 static void test_boot_bpak(void **state)
 {
     struct pb_command_bpak_boot req = { .verbose = 0 };
@@ -5411,6 +5437,7 @@ int main(void)
         CM_TEST(test_stream_offset_inside_a_block),
         CM_TEST(test_stream_write_done),
         CM_TEST(test_boot_part),
+        CM_TEST(test_boot_part_after_a_lost_ok),
         CM_TEST(test_boot_bpak),
         CM_TEST(test_boot_bad_payload),
         CM_TEST(test_boot_bpak_refused_before_the_header),

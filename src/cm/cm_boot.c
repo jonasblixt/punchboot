@@ -123,6 +123,7 @@ int cm_cmd_boot_status(void)
 int cm_cmd_boot_part(void)
 {
     int rc;
+    int write_rc;
 
     struct pb_command_boot_part *boot_cmd = (struct pb_command_boot_part *)cm_cmd.request;
 
@@ -135,7 +136,13 @@ int cm_cmd_boot_part(void)
     }
 
     pb_wire_init_result(&cm_result, cm_error_to_wire(rc));
-    cm_write(&cm_result, sizeof(cm_result));
+    write_rc = cm_write(&cm_result, sizeof(cm_result));
+
+    /* No jump for a host that didn't get the OK: the session is over, the
+     * transport is restarted and the host tries again (command-mode.md
+     * 4.4, 5.5) */
+    if (rc == PB_OK && write_rc != PB_OK)
+        return write_rc;
 
     /* Only disconnect when booting, the task reads the next command
      * from the transport after an error */
