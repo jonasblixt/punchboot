@@ -83,10 +83,14 @@ Argument : void
 Return   : int, PB_OK, -PB_ERR_AGAIN or -PB_ERR_*
 ```
 
-Polled until a host is there. PB_OK: the transport is ready, and a session starts
-(`command-mode.md` 3.1). On USB that is when the host configured the device. `-PB_ERR_AGAIN`:
-not yet; command mode's time for it is `command-mode.md` 2.2's. Any other error: the
-controller failed, and command mode ends as when no host came.
+Asks whether a host is there. Command mode calls it again and again until it answers something
+other than `-PB_ERR_AGAIN`:
+
+- `PB_OK`: the transport is ready, and a session starts (`command-mode.md` 3.1). On USB the
+  transport is ready when the host has configured the device.
+- `-PB_ERR_AGAIN`: no host yet. Command mode bounds how long it waits (`command-mode.md` 2.2).
+- Any other error: the controller failed. Command mode ends, as it does when no host came in
+  time.
 
 **A bus reset before the device is configured is no error.** A host resets the bus when it
 enumerates a device, often more than once. Until the device is configured there is no session
@@ -114,14 +118,18 @@ return at once; `cm_transport_complete()` says when it is done.
 - **A read is done when exactly `length` bytes arrived**, and nothing is written past them.
   Fewer bytes at the end of the host's transfer (a short packet) is an error: the two sides
   no longer agree (`command-mode.md` 4.4).
-- **A read that is whole packets ends at its length**, and what the host sent beyond it stays
-  for the next read. `BOOT_BPAK`'s parts rest on it: the host splits a part into transfers of
-  its own size, the device reads it in pieces of `CONFIG_BOOT_LOAD_CHUNK_kB`, and on both
-  sides every piece but the part's last is whole packets (`command-mode.md` 4.4; D-073). A
-  host transfer that ends inside a packet before the part does is a short packet, and an
-  error. Released hosts send the caps' largest transfer, which is whole packets: command
-  mode's buffer and the boot's piece are both set in units of 1024 bytes. Run where the two
-  differ: jiffy and the 8MP EVK, the RT1060's 4 KiB pieces (F-280).
+- **The host's transfers and the device's reads need not be the same size**, as long as both
+  are whole packets. A read whose length is whole packets is done at its length, and what the
+  host sent beyond it stays for the next read.
+  - `BOOT_BPAK` relies on this. The host sends a part as transfers of its own size, and the
+    device reads the part in pieces of `CONFIG_BOOT_LOAD_CHUNK_kB`. On both sides every piece
+    but the part's last is whole packets (`command-mode.md` 4.4; D-073).
+  - A host transfer that ends inside a packet, before the part ends, is a short packet and an
+    error.
+  - Released hosts send transfers of the largest size the caps give, which is whole packets:
+    command mode's buffer and the boot's piece are both set in units of 1024 bytes.
+  - It ran on boards where the two sizes differ: jiffy, the 8MP EVK, and the RT1060 with its
+    4 KiB pieces (F-280).
 - **A write sends exactly `length` bytes and no packet after them**, also when `length` is
   whole packets: the host knows the size and asks for no more. A write of 0 bytes sends one
   empty packet (`command-mode.md` 6: a transfer of 0 bytes is one).
