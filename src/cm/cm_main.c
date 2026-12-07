@@ -196,6 +196,13 @@ static void cm_session_end(void)
     cm_stream_end();
 }
 
+/* Kconfig's range, for a build that has its configuration from elsewhere:
+ * pb_timeout_init_us() refuses 0 and cm_transfer_wait() doesn't look at its
+ * result, the caps carry the time as 16 bits of milliseconds (cm_device.c),
+ * and an erase's time is a part of it (cm_part.c) */
+_Static_assert(CONFIG_CM_TRANSFER_TIMEOUT >= 1 && CONFIG_CM_TRANSFER_TIMEOUT <= 65,
+               "CONFIG_CM_TRANSFER_TIMEOUT: 1 to 65 s");
+
 /*
  * Waits for the transfer that was started, for at most
  * CONFIG_CM_TRANSFER_TIMEOUT, and kicks the watchdog while it waits
