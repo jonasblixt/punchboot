@@ -123,7 +123,8 @@ the same way. New images that old firmware can't read are fine only if they are 
 
 - **Frozen layout file** (`tests/compat/`). `abi_dump` prints the size and field offsets of every
   wire struct and the bpak header structs, every wire enum value, the bpak kinds, flags and ids,
-  and the internal values that go on the wire as they are (the low byte of `BIO_FLAG_*`, `slc_t`).
+  the internal values that go on the wire as they are (the low byte of `BIO_FLAG_*`, `slc_t`),
+  and the layout and the bits of pb's state (`boot.md` 3.7), which the OS writes too.
   `rz`/`pad` fields and sentinels are left out, so carving a field out of `rz` only adds lines.
   - `ctest -L compat` (`compat.abi`): `abi.txt` must match the code. A new value fails until it is
     added with `check_abi.py check <abi_dump> tests/compat/abi.txt --update`, which never drops or

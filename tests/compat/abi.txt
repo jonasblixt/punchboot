@@ -259,3 +259,21 @@ field bpak_header.key_id 3532 4
 field bpak_header.keystore_id 3536 4
 field bpak_header.signature 3582 512
 field bpak_header.signature_sz 4094 2
+
+# pb's state (include/boot/pb_state_blob.h)
+value PB_STATE_MAGIC 0x026d4a65
+value PB_STATE_NO_OF_BOARD_REGS 4
+value PB_STATE_A_ENABLED 1
+value PB_STATE_B_ENABLED 2
+value PB_STATE_A_VERIFIED 1
+value PB_STATE_B_VERIFIED 2
+value PB_STATE_ERROR_A_ROLLBACK 1
+value PB_STATE_ERROR_B_ROLLBACK 2
+struct pb_boot_state 512
+field pb_boot_state.magic 0 4
+field pb_boot_state.enable 4 4
+field pb_boot_state.verified 8 4
+field pb_boot_state.remaining_boot_attempts 12 4
+field pb_boot_state.error 16 4
+field pb_boot_state.board_regs 492 16
+field pb_boot_state.crc 508 4

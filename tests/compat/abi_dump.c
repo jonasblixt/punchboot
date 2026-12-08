@@ -5,15 +5,17 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Prints the frozen parts of the wire protocol and the bpak format: struct
- * sizes, field offsets, enum values, flag bits and ids. check_abi.py compares
- * the output with abi.txt, which may only grow (D-008, compatibility.md).
+ * Prints the frozen parts of the wire protocol, the bpak format and pb's
+ * state: struct sizes, field offsets, enum values, flag bits and ids.
+ * check_abi.py compares the output with abi.txt, which may only grow (D-008,
+ * compatibility.md).
  *
  * Reserved and padding fields (rz, pad) are left out, so a new field taken
  * from them only adds lines. Sentinels (PB_CMD_END, ...) are left out because
  * they move when a value is appended.
  */
 
+#include <boot/pb_state_blob.h>
 #include <bpak/bpak.h>
 #include <bpak/id.h>
 #include <inttypes.h>
@@ -349,9 +351,33 @@ static void bpak(void)
     FIELD(bpak_header, signature_sz);
 }
 
+/* pb's state, which pb and the OS (pbstate) both write (boot.md 3.7) */
+static void state(void)
+{
+    printf("\n# pb's state (include/boot/pb_state_blob.h)\n");
+    HEX(PB_STATE_MAGIC);
+    VALUE(PB_STATE_NO_OF_BOARD_REGS);
+    VALUE(PB_STATE_A_ENABLED);
+    VALUE(PB_STATE_B_ENABLED);
+    VALUE(PB_STATE_A_VERIFIED);
+    VALUE(PB_STATE_B_VERIFIED);
+    VALUE(PB_STATE_ERROR_A_ROLLBACK);
+    VALUE(PB_STATE_ERROR_B_ROLLBACK);
+
+    STRUCT(pb_boot_state);
+    FIELD(pb_boot_state, magic);
+    FIELD(pb_boot_state, enable);
+    FIELD(pb_boot_state, verified);
+    FIELD(pb_boot_state, remaining_boot_attempts);
+    FIELD(pb_boot_state, error);
+    FIELD(pb_boot_state, board_regs);
+    FIELD(pb_boot_state, crc);
+}
+
 int main(void)
 {
     wire();
     bpak();
+    state();
     return 0;
 }
