@@ -218,8 +218,13 @@ def test_host_wire_and_bpak_match_the_abi() -> None:
     sizes, fields = abi_layout()
     structs = {s.__name__: s for s in (*wire.STRUCTS, *bpak.STRUCTS)}
 
-    # Every frozen wire struct is mirrored, so a new one must be added too
-    assert {n for n in sizes if n.startswith("pb_")} <= set(structs)
+    # Every frozen wire struct is mirrored, so a new one must be added too.
+    # The file's first part is the wire's; pb's state, further down, has
+    # pb_ structs that no host reads: they are the device's and its OS's
+    wire_part = (COMPAT / "abi.txt").read_text().split("\n# bpak format")[0]
+    wire_structs = set(re.findall(r"^struct (pb_\S+) \d+$", wire_part, re.MULTILINE))
+    assert wire_structs
+    assert wire_structs <= set(structs)
     for name, struct in structs.items():
         assert struct.sizeof() == sizes[name], name
         for field, (offset, size) in fields.items():
