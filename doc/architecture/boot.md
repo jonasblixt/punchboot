@@ -1,7 +1,7 @@
 # The boot flow contract
 
 **State: reviewed (2026-11-11), D-032, D-038 to D-041, D-043, D-044, D-046, D-048, D-050,
-D-055, D-061, D-106.** Level 2 (`process.md`).
+D-055, D-061, D-106, D-110.** Level 2 (`process.md`).
 
 No open items. The draft's seventeen, as decided and written into the text, and five on the
 generic handover from D-106 (5.4):
@@ -235,9 +235,9 @@ least one. Candidates: the list, in the board's order. No state. It protects aga
 doesn't load or verify (corrupt storage, a torn write, a revoked key), not against one that
 verifies and then fails: that one boots again on every reset. `boot activate`: not supported.
 
-**A/B** (`BOOT_POLICY_AB(&config)`). The board gives the two slots' partitions and the primary
-and backup state partitions (`struct boot_ab_state_config`). Two slots and the state of 3.7. Its
-candidates, in order:
+**A/B** (`BOOT_POLICY_AB(&config)`). The board gives the two slots' partitions
+(`struct boot_policy_ab_config`), and the state's partitions as its `state` (`board.md` 2.10).
+Two slots, and A/B's area of the state of 3.7. Its candidates, in order:
 
 1. The enabled slot, when it is verified (confirmed by the OS), or when it is on trial with
    attempts left: one attempt is spent and written first (a write that fails: 3.2).
@@ -253,7 +253,7 @@ command mode; with speculative mode, 3.6. `boot activate X` enables X and marks 
 today; the null UUID disables both. The OS starts a trial and confirms it through `pbstate`.
 
 As today, `boot activate X` also clears the other slot's verified bit and the error bits
-(`boot_ab_state_set_boot_partition()`; wire semantics, D-008). A device activated in the factory
+(wire semantics, D-008). A device activated in the factory
 therefore has no fallback candidate (rule 3) until the OS has confirmed the other slot once.
 
 ### 3.6 A/B's speculative mode [optional, BOOT_AB_SPECULATIVE]
@@ -284,19 +284,70 @@ For a system that must stay reachable for an update when no slot is viable. With
    `enable`; the second writes nothing.
 
 `BOOT_AB_SPECULATIVE` is the only switch, and it carries the watchdog dependency. The board's
-`rollback_mode` field (`struct boot_ab_state_config`) goes: two switches that must agree fail
+`rollback_mode` field (2.x's `struct boot_ab_state_config`) goes: two switches that must agree fail
 silently when a board sets one and forgets the other, and every board file is rewritten for 3.0.0
 anyway (D-026).
 
 ### 3.7 The state
 
-The A/B state is `struct pb_boot_state` (`include/boot/pb_state_blob.h`), 512 bytes, CRC32, in two
-partitions: the primary is written first, the backup second. Its format is fixed (section 7): an
-extension takes a field from `rz[]`, where zero means today's behaviour. The four board registers
-(`board_regs[]`) are the board's, and part of the format. `pbstate` is the OS's side
-and isn't Linux specific. **Not yet in the code (roadmap)**: one
-freestanding core shared by pb and `pbstate` (Linux, Zephyr, bare metal; the simple target's copy
-goes), the other policies in `pbstate`.
+**Not yet in the code (F-514)**: the board's `state` and the names of this section; until then
+the state partitions are in A/B's configuration.
+
+pb's state is one block of 512 bytes, `struct pb_boot_state` (`include/boot/pb_state_blob.h`),
+that survives a reset. It is in two partitions, a primary and a backup, which the board names
+(`board.md` 2.10). pb reads and writes it, and so does the OS, through `pbstate`. The module in
+pb, the OS's tool and its library have that one name, and one core (`boot/pbstate_core.h`,
+D-110): freestanding, with the copies behind two callbacks, so that Linux, Zephyr and a bare
+metal application do the same with the block as pb does.
+
+**The block** has three owners, and its format is fixed (section 7):
+
+| Bytes      | What                        | Whose                                                 |
+| ---------- | --------------------------- | ----------------------------------------------------- |
+| 0 to 3     | The magic                   | The block's                                           |
+| 4 to 259   | The policy's area           | The boot source policy's, to lay out                  |
+| 260 to 263 | The policy id               | The block's: whose layout the area holds              |
+| 264 to 491 | A reserve, zero             | The block's                                           |
+| 492 to 507 | Four board registers        | The board's: what they mean is between the board and  |
+|            |                             | its OS (`board.md` 6). They grow downwards            |
+| 508 to 511 | CRC32 of the block with     | The block's                                           |
+|            | this field zero             |                                                       |
+
+An extension takes bytes from its owner's part, where zero means today's behaviour. A reader
+keeps what it doesn't know: it writes the block back as it read it, but for what it changes.
+
+**The policy's area.** A policy with state keeps it here and nowhere else, and `report` or
+`next` write it (3.2, 3.3). The id says whose it is: zero is A/B, so every state written before
+the id existed is A/B's; the ids are in `pb_state_blob.h`, never reused, and from `0x80000000`
+on a board's own policy's.
+
+- A policy gets the area when the id is its own.
+- An area of all zeros is nobody's: the policy that asks takes it, and its id is written with
+  the policy's next write. A blank state is taken this way.
+- An area that holds another policy's data is a state the policy doesn't have: `next` answers
+  `-PB_ERR_STATE`, and `boot activate` installs a fresh area for the policy.
+- The OS's side takes nothing: `pbstate` refuses a policy's operations on another policy's
+  state.
+
+A/B's area (`struct pb_ab_state`) is four words: the enabled slot, the verified slots, the
+enabled slot's remaining attempts, and the rollback error bits (3.5).
+
+**The two copies.** A write computes the CRC and writes the primary, then the backup. At set
+up, after the partition table and before the policy (`board.md` 3), pb reads both:
+
+- Both good and the same: nothing is written.
+- Both bad: the defaults (the magic and zeros: A/B with nothing enabled) are written to both.
+- The backup bad or unreadable: it gets the primary's state. The primary, the one good copy,
+  isn't written.
+- The primary bad or unreadable: the state is the backup's, written to both.
+- Both good and they differ: a write was cut between the two. The primary has the newer state
+  and the backup gets it; when that can't be written the set up doesn't fail.
+- No good copy and one that couldn't be read: it may be the good one, so nothing is written,
+  and the state isn't known. No policy gets its area, no board register is written, and the
+  host's `boot activate` writes a new state (`board.md` 2.1).
+
+The OS's side reads the primary, or the backup when the primary is bad or unreadable, and
+repairs nothing; its writes are the primary, then the backup.
 
 ## 4. Load and verify
 
@@ -716,7 +767,8 @@ then keeps them equal to the parts', and pb passes its values anyway.
 
 Like the wire (D-008, `compatibility.md`):
 
-- The A/B state's format and meaning (3.7), which `pbstate` and the OS write.
+- The state's format and meaning (3.7), A/B's area and bits among it (3.5), which `pbstate`
+  and the OS write.
 - The `/chosen` properties, their encoding and their meaning (5.6, the README's table): only added
   to. The same for the status' strings and bits.
 - `boot activate` and `boot status` as the wire has them (3.4, 3.5).

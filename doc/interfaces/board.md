@@ -2,7 +2,8 @@
 
 **State: reviewed (2026-11-12), D-031, D-045 to D-052.** Level 3 (`process.md`). Two entries
 were added after it, in the review of `platform.md`, and reviewed there: `mmap` (2.8, D-054)
-and `image_regions` (2.9, D-055).
+and `image_regions` (2.9, D-055). A third came with the split of the A/B policy and pb's
+state: `state` (2.10, D-110).
 
 What a board (`src/board/<b>/`, or a directory out of the tree) provides, when the core calls it,
 and what it may rely on. Decided in D-031, in the style of the platform contract (`platform.md`,
@@ -89,6 +90,7 @@ main()
     rot_init(plat_rot), slc_init(plat_slc, board.slc_fuses)
     board.init()                           2.3
     the partition table                    2.4
+    the state                              2.10, boot.md 3.7
     boot_policy_init()                     2.5, boot.md 3.1
     board.late_init()                      2.6
     the handover                           2.7, also after a failure (2.1)
@@ -124,6 +126,9 @@ policy's state (`boot activate`) or boot an image from RAM (`boot bpak`).
   (`rot_get_dsa_key()` refuses).
 - `boot bpak` needs neither the partition table nor the policy. `boot part` takes only the
   policy's candidates (`boot.md` 6), which a failed `boot_policy_init()` may not have marked.
+- A state that can't be set up is a failed step, and the one step that doesn't skip the next:
+  the policy is set up all the same, so that its partitions are marked and `boot part` boots
+  one of them. It has no state then, and hands out nothing (2.10).
 - What failed is in pb's log, which command mode reads (`punchboot log`).
 - Without a host, command mode ends by itself and pb resets (`system.md` 2): a step that failed
   on a fault that passes is run again.
@@ -242,18 +247,17 @@ the board's configuration for it. `boot_policy_init()` runs after the partition 
 | `BOOT_POLICY_FIXED(part)`  | The one partition's UUID                                                |
 | `BOOT_POLICY_CHAIN(parts)` | The partitions' UUIDs, in the order they are tried: an array of         |
 |                            | pointers to UUIDs, whose size the macro takes                           |
-| `BOOT_POLICY_AB(&config)`  | `struct boot_ab_state_config`: the primary and backup state partitions, |
-|                            | System A and B                                                          |
+| `BOOT_POLICY_AB(&config)`  | `struct boot_policy_ab_config`: System A and B. It keeps its state in   |
+|                            | the board's `state` (2.10)                                              |
 
 - A/B's configuration has no `rollback_mode`: `BOOT_AB_SPECULATIVE` is the only switch for
   speculative mode (`boot.md` 3.6, D-040).
-- The A/B state's format is shared with `pbstate` in the OS (`boot.md` 3.7). Its four board
-  registers are the board's (section 6).
+- A/B needs the board's `state` (2.10): without one its set up fails (`-PB_ERR_PARAM`).
 - The policy marks its candidates bootable (`boot.md` 3.1). A board doesn't set
   `BIO_FLAG_BOOTABLE` itself (the host does, in a policy object of its own, F-301).
 
-Failure: a partition the configuration names isn't in the table, or the policy's state can't be
-read or repaired: 2.1.
+Failure: a partition the configuration names isn't in the table, or a policy that needs the
+state on a board without one: 2.1.
 
 ### 2.6 Function : late_init() [optional]
 
@@ -262,8 +266,8 @@ Argument : void
 Return   : int, PB_OK or -PB_ERR_*
 ```
 
-Called once by `board_setup()`, after the partition table and the policy's state: for what needs
-the partitions. Failure as in 2.3. NULL: nothing.
+Called once by `board_setup()`, after the partition table, the state and the policy: for what
+needs the partitions or the board registers. Failure as in 2.3. NULL: nothing.
 
 ### 2.7 Data : boot_handover [mandatory], boot_delivery [optional]
 
@@ -377,6 +381,36 @@ list that fails is a failed step (2.1): no boot, and pb stops.
 
 NULL: nothing is loaded. Only a partition that is booted in place boots.
 
+### 2.10 Data : state [optional]
+
+Added with D-110. **Not yet in the code (F-514)**: until then the state partitions are in A/B's
+configuration, 2.x's `struct boot_ab_state_config`, and the registers' functions are
+`boot_ab_state_read_board_reg()` and `boot_ab_state_write_board_reg()`.
+
+pb's state (`boot.md` 3.7): the two partitions that hold it, a primary and a backup.
+
+```c
+.state = PBSTATE(PART_primary_state, PART_backup_state),
+```
+
+- The state is the board's, not a policy's: it holds the board's four registers
+  (`pbstate_read_board_reg()`, `pbstate_write_board_reg()`, section 6) and the area the
+  board's boot source policy keeps its state in. A board with any policy can have it; A/B
+  needs it (2.5).
+- It is set up after the partition table and before the policy: both copies are read, and one
+  that is bad or behind is written from the other (`boot.md` 3.7).
+- Its format is shared with `pbstate` in the OS, which finds the two partitions by their UUIDs
+  (section 8).
+- The build has it with `CONFIG_BOOT_PBSTATE`, which A/B selects.
+
+Absent: no state. The board registers read as zero and can't be written, and a policy has
+nothing to keep its state in.
+
+Failure: a partition it names isn't in the table, no good copy was found and one couldn't be
+read, or a repair couldn't be written: 2.1. `boot activate` writes a new state where none
+could be read. A `state` in a build without `CONFIG_BOOT_PBSTATE` fails the step
+(`-PB_ERR_PARAM`).
+
 ## 3. The board's data, checked
 
 **Not yet in the code (F-335)**: `boot_policy` and `boot_handover` are checked when their step
@@ -396,6 +430,7 @@ on the host:
 |                                | cycle is on a platform whose `plat_slc` has no `read_status`, and its command mode |
 |                                | is open (`system.md` 4)                                                            |
 | `boot_policy`, `boot_handover` | Mandatory                                                                          |
+| `state`                        | Optional. With it the build has `CONFIG_BOOT_PBSTATE`                              |
 | `ptbl`                         | A GPT has at least one layout                                                      |
 | `readable_parts`               | Optional. No entry is NULL                                                         |
 | `password_auth`                | Mandatory with `CONFIG_CM_AUTH_PASSWORD`                                           |
@@ -641,9 +676,9 @@ OK means "loaded and verified", not "booted".
   never patches the platform's `plat_mmap[]` for its own hardware.
 - The boot flags (`boot_get_flags()`, `boot_clear_set_flags()`): bits 0 to 15 are the core's
   (`BOOT_FLAG_CMD`, `BOOT_FLAG_VERBOSE`), bits 16 to 31 the board's.
-- The A/B state's four board registers (`boot_ab_state_read_board_reg()`, `_write_board_reg()`)
-  are the board's, and what they mean is between the board and its OS (`boot.md` 3.7). The other
-  policies have no state, so no registers.
+- The state's four board registers (`pbstate_read_board_reg()`, `pbstate_write_board_reg()`,
+  `boot/pbstate.h`) are the board's, and what they mean is between the board and its OS
+  (`boot.md` 3.7). A board has them with a `state` (2.10), whatever its policy.
 - It never writes fuses itself: the configuration fuses are data (`slc_fuses`), the ROTPK
   hash among them (D-094), written by the core's `slc_set_configuration()` (D-027). The root of
   trust's state changes only through the core (`security.md` 2).
@@ -727,8 +762,8 @@ changes them only for a new product, never in an update:
   devices by it.
 - The partition UUIDs, the GPT tables' names and variants. The OS, its update tool and `pbstate`
   find them by UUID.
-- The boot source policy and its data: the A/B state partitions, System A and B, a chain's
-  order, and what the state's board registers mean (2.5, section 6). The state's format is
+- The boot source policy and its data: System A and B, a chain's order. The state partitions,
+  and what the state's board registers mean (2.5, 2.10, section 6). The state's format is
   `boot.md` 7's.
 - The configuration fuses (`slc_fuses`) and each key's slot and id (7, D-083): fuses can't be
   unwritten.
@@ -788,6 +823,7 @@ contract too, so that the order of section 2 is tested end to end (F-217).
 | ------------------------------ | ----- | ------- | --- | ------- | ---------- | -------- | ------- | ------- |
 | Data (3)                       | yes   | yes     | yes | yes     | yes        | yes      | yes     |         |
 | A policy (2.5)                 | yes   | yes     | yes | yes     | yes        | yes      | yes     |         |
+| The state (2.10)               | yes   | yes     | yes | yes     | yes        | yes      | yes     |         |
 | Only the headers of section 6  | yes   | yes     | yes | yes     | yes        | yes      | yes     |         |
 | No `BIO_FLAG_BOOTABLE` (2.5)   | yes   | yes     | yes | yes     | yes        | yes      | no      | F-301   |
 | No serial download check (5.1) | yes   | yes     | yes | yes     | yes        | yes      | yes     | F-251   |

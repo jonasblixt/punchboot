@@ -127,6 +127,7 @@ entry that replaces, narrows or closes an older one changes the older one's row 
 | D-107 | A write erases; `PART_ERASE_BLOCKS`              | In force                                           |
 | D-108 | Command mode's buffers have one owner            | In force                                           |
 | D-109 | `prepare()` gets bpak's header, for now          | In force; narrows D-018 for that one argument      |
+| D-110 | pb's state is `pbstate`; a policy has an area    | In force                                           |
 
 ## D-001: Keep the bpak file format unchanged for now (2026-10-22)
 
@@ -2588,3 +2589,68 @@ through their macros and gives part ids, and isn't touched by the change.
 
 Not taken: a `struct boot_image` with accessors before the tag (the handovers' five files, their
 tests and three documents), and the format's interface in the core, which comes with the format.
+
+## D-110: pb's state is a module of its own, `pbstate`, and a policy has an area in it (2026-12-08)
+
+From the review of the boot source policies (R07): there is `policy_fixed.c` and
+`policy_chain.c` and no `policy_ab`. `ab_state.c` holds three things: the A/B policy, the
+state's block with its two copies, and the board's four registers, which aren't A/B's. The
+block's handling is written three times, in pb, in the OS's library and in the simple test
+bench's application. And a policy other than A/B can't keep anything in the state.
+
+Decided:
+
+- **Two modules in pb.** The state is `pbstate` (`boot/pbstate.h`): the block, its two copies,
+  the board registers. The A/B policy is `policy_ab` (`boot/policy_ab.h`), beside `policy_fixed`
+  and `policy_chain`, and keeps what it keeps through `pbstate`.
+- **One name on both sides, and one core.** pb's module and the OS's tool and library are all
+  `pbstate`. What both do with the block is one freestanding core (`boot/pbstate_core.h`): no
+  allocation, no C library, no logging, the copies through two callbacks. pb gives it block
+  devices, the library files, the simple test bench its board's flash. The OS's operations on
+  A/B's area are freestanding too. This takes the roadmap's item for the shared core.
+- **The state partitions are the board's data.** `struct board` gets `state`,
+  `PBSTATE(primary, backup)`; A/B's configuration names the two systems only. A board with any
+  policy can have the state, and so its board registers. The state is set up before the policy.
+- **The 2.x names go**, in the major release that changes every board file anyway (D-018):
+
+  | 2.x                                              | 3.0.0                                         |
+  | ------------------------------------------------ | --------------------------------------------- |
+  | `<boot/ab_state.h>`                              | `<boot/policy_ab.h>`, `<boot/pbstate.h>`      |
+  | `struct boot_ab_state_config`, four UUIDs        | `struct boot_policy_ab_config`, the two       |
+  |                                                  | systems; `PBSTATE()` for the state partitions |
+  | `boot_ab_state_read_board_reg()`,                | `pbstate_read_board_reg()`,                   |
+  | `boot_ab_state_write_board_reg()`                | `pbstate_write_board_reg()`                   |
+  | `boot_ab_state_init()`,                          | The policy's functions, reached through       |
+  | `boot_ab_state_set_boot_partition()`,            | `boot_policy_*()` (`boot.md` 3)               |
+  | `boot_ab_state_get_boot_partition()`,            |                                               |
+  | `boot_ab_part_uu_to_name()`                      |                                               |
+
+- **The block's 512 bytes have three owners, and no byte moves.** The block's own: the magic,
+  the CRC and a reserve. The board's: its registers, which grow downwards. The policy's: an
+  area of 256 bytes from offset 4, of which A/B's four words are the first 16.
+- **A policy id says whose layout the area holds.** 32 bits at offset 260, taken from `rz[]`.
+  Zero is A/B, so every state written so far is A/B's and stays byte for byte what it was. The
+  ids are given out in `pb_state_blob.h` and never reused; from `0x80000000` on they are a
+  board's own policy's.
+  - A policy gets the area when the id is its own.
+  - An area of all zeros is nobody's: the policy that asks takes it, and its id is written with
+    its next write. A blank state is taken this way.
+  - An area that holds another policy's data is a state the policy doesn't have: it hands out
+    no candidate, pb enters command mode, and `boot activate` installs a fresh area.
+  - The OS's library refuses A/B's operations on another policy's state, and takes nothing.
+
+Compatibility (D-008): A/B's state is unchanged, in layout and in every byte pb and `pbstate`
+write. Both write the block back as they read it, so released software keeps the id and
+whatever a later release puts into the reserve. Released software doesn't know the id: a pb or
+a `pbstate` before 3.0.0 reads the area of another policy as A/B's. That takes a device whose
+pb has another policy with state and whose OS still has the old tool; no release has such a
+policy, and the tool that comes with the first one checks.
+
+The numbers, chosen and not asked: 256 bytes for the area, which leaves 228 bytes of reserve
+between the id and the board registers; the id directly after the area; the split of the ids
+at `0x80000000`.
+
+Not taken: a magic per layout (released software would refuse loudly, but a released pb
+installs its defaults over a state it takes for corrupt, and the board registers would be
+lost to the old tool); the state partitions left in A/B's configuration (every policy with
+state would name them again, and a board without A/B would have no registers).
