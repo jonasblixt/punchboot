@@ -2,6 +2,16 @@
 # handover) and how pb jumps to it (the delivery), boot.md 3 to 5. The
 # board's data names one of each; these compile them in.
 
+config BOOT_PBSTATE
+    bool "pb's state (pbstate)"
+    help
+        One block in two partitions, a primary and a backup, that survives
+        a reset (PBSTATE(), boot/pbstate.h, boot.md 3.7). It holds four
+        registers of the board's and what the boot source policy keeps. pb
+        and the OS both write it; the OS's side is the tool and the library
+        pbstate. A/B selects it; a board with another policy turns it on
+        for the board registers.
+
 comment "Boot source policy: the board's data names the one it uses"
 
 config BOOT_POLICY_FIXED
@@ -20,11 +30,12 @@ config BOOT_POLICY_CHAIN
 
 config BOOT_POLICY_AB
     bool "A/B: two slots, with rollback"
+    select BOOT_PBSTATE
     help
-        Two slots and a state in two partitions, a primary and a backup
-        (BOOT_POLICY_AB(), boot/ab_state.h). An update is booted on trial
-        and rolled back when the OS doesn't confirm it. The OS's side is
-        pbstate.
+        Two slots (BOOT_POLICY_AB(), boot/policy_ab.h). An update is booted
+        on trial and rolled back when the OS doesn't confirm it. It keeps
+        which slot is enabled, which are confirmed and a trial's attempts in
+        pb's state, which the board names. The OS's side is pbstate.
 
 config BOOT_AB_SPECULATIVE
     bool "Speculative mode"

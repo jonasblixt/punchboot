@@ -5,39 +5,66 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
+ * The A/B boot source policy (boot/policy_ab.h, boot.md 3.5, 3.6): two
+ * slots, a trial with a number of attempts, a rollback, and speculative
+ * mode. What it decides from, and what its decisions change, is its area of
+ * pb's state (boot/pbstate.h): which slot is enabled, which are verified,
+ * the enabled slot's remaining attempts, and the rollback errors. The OS
+ * writes the same four words through pbstate.
  */
 
-#include <boot/ab_state.h>
 #include <boot/boot.h>
 #include <boot/pb_state_blob.h>
 #include <boot/pbstate.h>
+#include <boot/policy_ab.h>
 #include <pb/bio.h>
 #include <pb/pb.h>
 #include <stdio.h>
 #include <string.h>
 #include <uuid.h>
 
-static const struct boot_ab_state_config *cfg;
-/* A/B's area of pb's state (boot/pbstate.h), while a function that has
- * asked for it runs */
+static const struct boot_policy_ab_config *cfg;
+/* The set up found both slots, on a board with a state. After one that
+ * failed nothing is handed out or activated (F-393) */
+static bool set_up;
+/* A/B's area of pb's state, while a function that has asked for it runs */
 static struct pb_ab_state *ab;
 /* This boot's candidates: how many were handed out, and the first one */
 static unsigned int handed_out;
 static const unsigned char *first_slot;
 static enum boot_policy_mode mode;
 
-int boot_ab_state_init(const struct boot_ab_state_config *state_cfg)
+/* "A" or "B" for a slot's partition, "?" for any other */
+static const char *policy_ab_system_name(uuid_t part_uu)
 {
-    struct pbstate_config state_parts;
+    if (cfg == NULL)
+        return "?";
+
+    if (uuid_compare(part_uu, cfg->sys_a_uu) == 0) {
+        return "A";
+    } else if (uuid_compare(part_uu, cfg->sys_b_uu) == 0) {
+        return "B";
+    } else {
+        return "?";
+    }
+}
+
+/*
+ * Marks the two slots as boot sources (boot.md 3.1). The state isn't read
+ * here: it is the board's, set up before the policy (board.md 2.10), and
+ * each function asks for A/B's area when it needs it. After a state that
+ * couldn't be set up the slots are marked all the same, so that 'boot part'
+ * boots one, and no candidate is handed out (-PB_ERR_STATE).
+ */
+static int policy_ab_init(const struct boot_policy *policy)
+{
     bio_dev_t dev;
 
-    cfg = state_cfg;
+    cfg = policy->config;
+    set_up = false;
     handed_out = 0;
     first_slot = NULL;
     mode = BOOT_POLICY_MODE_NORMAL;
-
-    /* Until this init has it: no state of an init before it, or of none */
-    (void)pbstate_setup(NULL);
 
     if (cfg == NULL)
         return -PB_ERR_PARAM;
@@ -56,10 +83,14 @@ int boot_ab_state_init(const struct boot_ab_state_config *state_cfg)
 
     bio_clear_set_flags(dev, 0, BIO_FLAG_BOOTABLE);
 
-    state_parts.primary_part_uu = cfg->primary_state_part_uu;
-    state_parts.backup_part_uu = cfg->backup_state_part_uu;
+    /* A/B keeps everything in the state: a board without one can't have it */
+    if (!pbstate_configured()) {
+        LOG_ERR("A/B needs the board's state (board.md 2.10)");
+        return -PB_ERR_PARAM;
+    }
 
-    return pbstate_setup(&state_parts);
+    set_up = true;
+    return PB_OK;
 }
 
 /*
@@ -187,14 +218,14 @@ static int first_candidate(const unsigned char **part_uu, enum boot_policy_mode 
             /* The trial isn't started, so no attempt of it is spent */
             LOG_ERR("Boot state not written (%i): no trial, system %s for this boot",
                     rc,
-                    boot_ab_part_uu_to_name((unsigned char *)trial_other_uu));
+                    policy_ab_system_name((unsigned char *)trial_other_uu));
             ab->remaining_boot_attempts++;
             boot_part_uu = trial_other_uu;
             *how = BOOT_POLICY_MODE_FALLBACK;
         } else if (rc != PB_OK) {
             LOG_ERR("Boot state not written (%i), system %s all the same",
                     rc,
-                    boot_ab_part_uu_to_name((unsigned char *)boot_part_uu));
+                    policy_ab_system_name((unsigned char *)boot_part_uu));
         }
     }
 
@@ -247,7 +278,7 @@ static int policy_ab_next(uuid_t part_uu)
     /* Not set up, a state that couldn't be read, or one whose area is
      * another policy's: no candidate from what memory holds, and no write
      * of it */
-    ab = (cfg != NULL) ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
+    ab = set_up ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
 
     if (ab == NULL)
         return -PB_ERR_STATE;
@@ -262,8 +293,8 @@ static int policy_ab_next(uuid_t part_uu)
         rc = fallback_candidate(&candidate, &how);
         if (rc == PB_OK) {
             LOG_ERR("System %s failed, trying %s for this boot",
-                    boot_ab_part_uu_to_name((unsigned char *)first_slot),
-                    boot_ab_part_uu_to_name((unsigned char *)candidate));
+                    policy_ab_system_name((unsigned char *)first_slot),
+                    policy_ab_system_name((unsigned char *)candidate));
         }
         break;
     default:
@@ -298,12 +329,22 @@ static enum boot_policy_mode policy_ab_mode(void)
     return mode;
 }
 
-int boot_ab_state_set_boot_partition(uuid_t part_uu)
+/*
+ * Command mode's 'boot activate' (boot.md 3.5): the slot 'part_uu' is
+ * enabled and marked verified, the other slot's verified bit and the error
+ * bits are cleared, and the state is written. The null UUID disables both.
+ *
+ * -PB_ERR_STATE before a set up that found the state partitions,
+ * -PB_ERR_PART_NOT_BOOTABLE when 'part_uu' is neither: nothing changes and
+ * nothing is written. Else the error of the state's write.
+ */
+static int policy_ab_activate(uuid_t part_uu)
 {
     uint32_t enable;
 
-    /* Without the state partitions there is nothing to write to */
-    if (cfg == NULL || !pbstate_writable())
+    /* Without the slots there is nothing to enable, and without the state
+     * partitions nothing to write to */
+    if (!set_up || !pbstate_writable())
         return -PB_ERR_STATE;
 
     if (uuid_compare(part_uu, cfg->sys_a_uu) == 0) {
@@ -333,10 +374,11 @@ int boot_ab_state_set_boot_partition(uuid_t part_uu)
     return pbstate_commit();
 }
 
-void boot_ab_state_get_boot_partition(uuid_t part_uu)
+/* Command mode's 'boot status': the enabled slot, or the null UUID */
+static void policy_ab_status(uuid_t part_uu)
 {
     /* A state that isn't known, or isn't A/B's, has nothing enabled */
-    ab = (cfg != NULL) ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
+    ab = set_up ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
 
     if (ab == NULL) {
         uuid_clear(part_uu);
@@ -355,41 +397,12 @@ void boot_ab_state_get_boot_partition(uuid_t part_uu)
     }
 }
 
-const char *boot_ab_part_uu_to_name(uuid_t part_uu)
-{
-    if (cfg == NULL)
-        return "?";
-
-    if (uuid_compare(part_uu, cfg->sys_a_uu) == 0) {
-        return "A";
-    } else if (uuid_compare(part_uu, cfg->sys_b_uu) == 0) {
-        return "B";
-    } else {
-        return "?";
-    }
-}
-
-int boot_ab_state_read_board_reg(unsigned int index, uint32_t *value)
-{
-    return pbstate_read_board_reg(index, value);
-}
-
-int boot_ab_state_write_board_reg(unsigned int index, uint32_t value)
-{
-    return pbstate_write_board_reg(index, value);
-}
-
-static int policy_ab_init(const struct boot_policy *policy)
-{
-    return boot_ab_state_init(policy->config);
-}
-
 const struct boot_policy_ops boot_policy_ab_ops = {
     .init = policy_ab_init,
     .next = policy_ab_next,
     .report = policy_ab_report,
     .mode = policy_ab_mode,
-    .activate = boot_ab_state_set_boot_partition,
-    .status = boot_ab_state_get_boot_partition,
-    .system_name = boot_ab_part_uu_to_name,
+    .activate = policy_ab_activate,
+    .status = policy_ab_status,
+    .system_name = policy_ab_system_name,
 };

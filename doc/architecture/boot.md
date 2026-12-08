@@ -290,9 +290,6 @@ anyway (D-026).
 
 ### 3.7 The state
 
-**Not yet in the code (F-514)**: the board's `state` and the names of this section; until then
-the state partitions are in A/B's configuration.
-
 pb's state is one block of 512 bytes, `struct pb_boot_state` (`include/boot/pb_state_blob.h`),
 that survives a reset. It is in two partitions, a primary and a backup, which the board names
 (`board.md` 2.10). pb reads and writes it, and so does the OS, through `pbstate`. The module in
@@ -700,7 +697,7 @@ readable without a table; bit flags in pb's structure, whose fields have a fixed
 A boot command mode started keeps today's values (`compatibility.md`):
 
 - `pb,active-system` is "?" when the partition isn't a slot: `boot bpak` without a UUID, or with
-  another one (`boot_ab_part_uu_to_name()`).
+  another one (the policy's `system_name`).
 - The UUID `boot bpak` names is taken as given: the host is authenticated on a locked device
   (`security.md` 4.7), and the image is verified like any other (4.1 there).
 - The mode is normal.

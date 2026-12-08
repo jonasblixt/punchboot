@@ -1,6 +1,7 @@
-#include <boot/ab_state.h>
 #include <boot/boot.h>
 #include <boot/generic.h>
+#include <boot/pbstate.h>
+#include <boot/policy_ab.h>
 #include <drivers/memc/imx_flexspi.h>
 #include <drivers/partition/gpt.h>
 #include <drivers/partition/static.h>
@@ -369,9 +370,7 @@ static const struct boot_handover_generic_config boot_generic = {
     .entry_bpak_id = 0x362fa9dd, /* bpak_id("app") */
 };
 
-static const struct boot_ab_state_config boot_state_cfg = {
-    .primary_state_part_uu = PART_primary_state,
-    .backup_state_part_uu = PART_backup_state,
+static const struct boot_policy_ab_config boot_policy_cfg = {
     .sys_a_uu = PART_sys_a,
     .sys_b_uu = PART_sys_b,
 };
@@ -420,7 +419,8 @@ const struct board board = {
     .ptbl = PTBL_STATIC(UUID_1bd35a54_485d_4fb6_a822_cb58c3c5a068, nor_table),
     .readable_parts = readable_parts,
     .readable_parts_length = ARRAY_SIZE(readable_parts),
-    .boot_policy = BOOT_POLICY_AB(&boot_state_cfg),
+    .state = PBSTATE(PART_primary_state, PART_backup_state),
+    .boot_policy = BOOT_POLICY_AB(&boot_policy_cfg),
     .boot_handover = BOOT_HANDOVER_GENERIC(&boot_generic),
     .image_regions = image_regions,
     .early_boot = board_early_boot,

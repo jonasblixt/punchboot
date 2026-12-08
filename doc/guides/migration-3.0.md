@@ -156,15 +156,14 @@ static const struct boot_handover_image_config boot_image = {
     .set_dtb_boot_arg = true,
 };
 ...
-static const struct boot_ab_state_config boot_state_cfg = {
-    .primary_state_part_uu = PART_primary_state,
-    .backup_state_part_uu = PART_backup_state,
+static const struct boot_policy_ab_config boot_policy_cfg = {
     .sys_a_uu = PART_sys_a,
     .sys_b_uu = PART_sys_b,
 };
 ...
     .ptbl = PTBL_GPT(PART_user, gpt_tables),
-    .boot_policy = BOOT_POLICY_AB(&boot_state_cfg),
+    .state = PBSTATE(PART_primary_state, PART_backup_state),
+    .boot_policy = BOOT_POLICY_AB(&boot_policy_cfg),
     .boot_handover = BOOT_HANDOVER_IMAGE(&boot_image),
 ```
 
@@ -174,6 +173,16 @@ static const struct boot_ab_state_config boot_state_cfg = {
 | `static_ptbl_init()` from `board_init()`  | `.ptbl = PTBL_STATIC(device, table)`               |
 | `boot_ab_state_init()`, the three A/B     | `.boot_policy = BOOT_POLICY_AB(&config)`           |
 | callbacks in `struct boot_driver`         |                                                    |
+| `struct boot_ab_state_config`, with the   | `struct boot_policy_ab_config`: System A and B.    |
+| two state partitions and the two systems, | The state partitions are the board's:              |
+| `<boot/ab_state.h>`                       | `.state = PBSTATE(primary, backup)`.               |
+|                                           | `<boot/policy_ab.h>`, `<boot/pbstate.h>`           |
+| `boot_ab_state_read_board_reg()`,         | `pbstate_read_board_reg()`,                        |
+| `boot_ab_state_write_board_reg()`         | `pbstate_write_board_reg()` (`<boot/pbstate.h>`)   |
+| `boot_ab_state_set_boot_partition()`,     | Gone as functions of their own: the core calls the |
+| `boot_ab_state_get_boot_partition()`,     | policy (`boot_policy_activate()`,                  |
+| `boot_ab_part_uu_to_name()`               | `boot_policy_status()`,                            |
+|                                           | `boot_policy_system_name()`, `<boot/policy.h>`)    |
 | `boot_driver_linux_init()`, `prepare` and | `.boot_handover = BOOT_HANDOVER_IMAGE(&config)`    |
 | `jump` in `struct boot_driver`            |                                                    |
 | `struct boot_driver_linux_config`,        | `struct boot_handover_image_config`,               |
@@ -186,6 +195,11 @@ static const struct boot_ab_state_config boot_state_cfg = {
 | A DT hook that sets `bootargs`            | `.bootargs`, `.bootargs_verbose` in the handover's |
 | (`fdt_setprop_string()`)                  | configuration (`board.md` 2.7, D-078)              |
 
+- pb's state is a module of its own, `pbstate`, and the board's (D-110, `board.md` 2.10): it
+  holds the board's four registers and what the policy keeps. A board names the two state
+  partitions in `state`, whatever its policy, and A/B's configuration names the two systems.
+  A/B without a `state` fails its set up. The state on the storage is unchanged, and so is
+  `pbstate` in the OS.
 - The board doesn't take `WRITABLE` from the device its table is on: the core does
   (`board.md` 2.4). It doesn't set `BIO_FLAG_BOOTABLE` either: the policy marks its candidates
   (`board.md` 2.5).

@@ -10,6 +10,7 @@
 
 #include <boot/boot.h>
 #include <boot/image_regions.h>
+#include <boot/pbstate.h>
 #include <pb-tools/wire.h>
 #include <pb/bio.h>
 #include <pb/board.h>
@@ -116,6 +117,36 @@ static int setup_boot_driver(void)
 }
 
 /*
+ * pb's state (board.md 2.10, boot.md 3.7), for a board that has one: its
+ * two copies are read, and repaired where one is bad. A board without one
+ * has none set up, so that nothing of an earlier set up is left.
+ */
+static int setup_state(void)
+{
+    bool has_state = (board.state.primary_part_uu != NULL || board.state.backup_part_uu != NULL);
+    int rc = PB_OK;
+
+#ifdef CONFIG_BOOT_PBSTATE
+    if (has_state) {
+        rc = pbstate_setup(&board.state);
+
+        if (rc != PB_OK) {
+            LOG_ERR("State init failed (%i)", rc);
+        }
+    } else {
+        (void)pbstate_setup(NULL);
+    }
+#else
+    if (has_state) {
+        LOG_ERR("Board data: state, in a build without CONFIG_BOOT_PBSTATE");
+        rc = -PB_ERR_PARAM;
+    }
+#endif
+
+    return rc;
+}
+
+/*
  * A failed check of the board's data is a failed step (board.md 3): the
  * steps after it are skipped, and the handover is set up when its own data
  * passed, so that command mode has its boot commands.
@@ -139,6 +170,7 @@ static int board_data_failed(const char *member)
  */
 int board_setup(void)
 {
+    int state_rc;
     int rc;
 
     /* Nothing is reported before the board's hooks ran */
@@ -201,14 +233,22 @@ int board_setup(void)
     if (board.boot_policy.ops == NULL)
         return board_data_failed("boot_policy");
 
+    /* The state is the one step whose failure doesn't skip the next (board.md
+     * 2.1, 2.10): the policy is set up all the same, so that its partitions
+     * are marked and 'boot part' boots one. The policy has no state then,
+     * and hands out nothing */
+    state_rc = setup_state();
+
     rc = boot_policy_init(&board.boot_policy);
+
+    if (state_rc != PB_OK)
+        rc = state_rc;
 
     if (rc != PB_OK) {
         LOG_ERR("Boot policy init failed (%i)", rc);
         /* The handover all the same (board.md 2.1): a boot from RAM needs
-         * no policy, and 'boot activate' reaches the policy, which repairs
-         * its state where it can and writes nothing where it can't (A/B:
-         * F-393) */
+         * no policy, and 'boot activate' reaches the policy, which writes a
+         * new state where it can and nothing where it can't (A/B: F-393) */
         (void)setup_boot_driver();
         return rc;
     }

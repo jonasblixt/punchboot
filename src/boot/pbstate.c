@@ -41,6 +41,8 @@ static struct pb_boot_state boot_state_backup __aligned(PB_DMA_ALIGN) __dram_bss
  */
 static bool parts_found;
 static bool state_known;
+/* The board has a state: a set up was asked for with its data */
+static bool configured;
 
 static int read_copy(void *ctx, unsigned int copy, struct pb_boot_state *state)
 {
@@ -82,6 +84,7 @@ int pbstate_setup(const struct pbstate_config *config)
      * before it, or of none. In memory nothing is enabled */
     parts_found = false;
     state_known = false;
+    configured = (config != NULL);
     pbstate_core_defaults(&boot_state);
 
     if (config == NULL)
@@ -147,6 +150,11 @@ int pbstate_setup(const struct pbstate_config *config)
     }
 
     return rc;
+}
+
+bool pbstate_configured(void)
+{
+    return configured;
 }
 
 bool pbstate_writable(void)

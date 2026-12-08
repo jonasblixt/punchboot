@@ -150,7 +150,7 @@ A single integration test, inside `scripts/pbdev shell`:
     written and fail every write after them half way.
   - `fakes/plat.h`: `fake_us_tick` and `fake_us_tick_step` drive `plat_get_us_tick()`. Reset them
     in teardown; `test_gpt.c` depends on the default.
-  - Modules keep their config in statics that can't be reset (`rot`, `slc`, `crypto`, `ab_state`,
+  - Modules keep their config in statics that can't be reset (`rot`, `slc`, `crypto`, `policy_ab`,
     `boot`). Tests for the uninitialized state run first, and `cmocka_unit_test` order matters.
   - The crypto API holds one hash and one DSA provider (`CONFIG_CRYPTO_MAX_*_OPS=1`), so fake and
     Mbed TLS providers are in separate test programs.
@@ -283,9 +283,12 @@ Unit tests, by module under test:
 |                                               | without Mbed TLS             |                                  |
 | `test_rot.c`, `test_device_uuid.c`            | `rot.c`, `slc.c`,            | board callbacks, unique id       |
 |                                               | `device_uuid.c`              |                                  |
-| `test_ab_state.c`, `test_boot.c`,             | `ab_state.c`, `boot.c`;      | ramdisk, image helpers, boot     |
-| `test_ab_state_speculative`,                  | again with speculative       | driver. In place: `static.c`,    |
-| `test_boot_preconditions`                     | mode, and with a watchdog    | the ramdisk's memory as the map  |
+| `test_policy_ab.c`, `test_boot.c`,            | `policy_ab.c` over           | ramdisk, image helpers, boot     |
+| `test_policy_ab_speculative`,                 | `pbstate.c`, `boot.c`;       | driver. In place: `static.c`,    |
+| `test_boot_preconditions`                     | again with speculative       | the ramdisk's memory as the map  |
+|                                               | mode, and with a watchdog    |                                  |
+| `test_pbstate_core.c`                         | `pbstate_core.c`, the core   | Two copies in memory, with reads |
+|                                               | pb and the OS's side share   | and writes that fail             |
 | `test_pbstate.c`                              | `tools/pbstate`'s            | `sync()`, which counts; two      |
 |                                               | `pbstate.c` (libpbstate)     | files in a temporary directory   |
 |                                               |                              | are the copies                   |

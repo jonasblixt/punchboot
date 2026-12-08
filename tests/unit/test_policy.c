@@ -8,7 +8,7 @@
  * The boot source policies without state (boot.md 3.5): fixed
  * (src/boot/policy_fixed.c) and staggered chain (src/boot/policy_chain.c),
  * and the core's calls to the board's policy (src/boot/policy.c). A/B is in
- * test_ab_state.c, the core's loop over the candidates in test_boot.c.
+ * test_policy_ab.c, the core's loop over the candidates in test_boot.c.
  */
 
 #include <setjmp.h>

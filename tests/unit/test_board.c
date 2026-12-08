@@ -64,7 +64,7 @@ static void call(const char *name)
 }
 
 static struct {
-    int regions, rot, slc, init, part, ptbl, policy, late_init, handover, delivery, cm;
+    int regions, rot, slc, init, part, ptbl, state, policy, late_init, handover, delivery, cm;
 } rc;
 
 /* The hooks that call board_report_degraded() (board.md 2.3) */
@@ -79,6 +79,9 @@ static size_t slc_fuses_length;
 static const struct ptbl *ptbl_arg;
 static bio_dev_t ptbl_dev;
 static const void *policy_cfg;
+static const struct pbstate_config *state_cfg;
+/* The set ups without a state: a board that has none */
+static unsigned int state_resets;
 static const void *handover_cfg;
 static const void *delivery_cfg;
 static const struct boot_driver *driver;
@@ -91,6 +94,20 @@ static unsigned int lookups, flags_set;
 static const char *status_text;
 static int status_rc;
 static unsigned int status_calls;
+
+/* pb's state (board.md 2.10). Without the board's data it is a reset, which
+ * a board without a state gets and which isn't a step */
+int pbstate_setup(const struct pbstate_config *config)
+{
+    if (config == NULL) {
+        state_resets++;
+        return -PB_ERR_PARAM;
+    }
+
+    call("state");
+    state_cfg = config;
+    return rc.state;
+}
 
 int rot_init(const struct rot_config *cfg)
 {
@@ -347,6 +364,8 @@ static int setup(void **state)
     ptbl_arg = NULL;
     ptbl_dev = -1;
     policy_cfg = NULL;
+    state_cfg = NULL;
+    state_resets = 0;
     handover_cfg = NULL;
     delivery_cfg = NULL;
     driver = NULL;
@@ -625,7 +644,7 @@ static void test_failed_hook_sets_up_the_handover(void **state)
  * image from RAM. The policy's error is the one returned.
  *
  * The policy stays the board's: 'boot activate' reaches it, and what it
- * answers after a failed init is its own (A/B: test_ab_state.c,
+ * answers after a failed init is its own (A/B: test_policy_ab.c,
  * test_failed_init_leaves_the_functions_safe). */
 static void test_failed_policy_sets_up_the_handover(void **state)
 {
@@ -663,6 +682,72 @@ static void test_failed_policy_sets_up_the_handover(void **state)
     assert_int_equal(board_setup(), -PB_ERR_NOT_FOUND);
     assert_string_equal(calls, "rot slc init policy handover boot ");
     assert_driver(true);
+}
+
+/* board.md 2.10: a board's state is set up after the partition table and
+ * before the policy, with the board's data. A board without one has none
+ * set up, and that is no step. */
+static void test_state(void **state)
+{
+    (void)state;
+
+    assert_int_equal(board_setup(), PB_OK);
+    assert_string_equal(calls, "rot slc init ptbl policy late handover boot ");
+    assert_null(state_cfg);
+    assert_int_equal(state_resets, 1);
+
+    setup(NULL);
+    board.state = (struct pbstate_config)PBSTATE(DISK_UU, DISK_UU);
+    assert_int_equal(board_setup(), PB_OK);
+    assert_string_equal(calls, "rot slc init ptbl state policy late handover boot ");
+    assert_ptr_equal(state_cfg, &board.state);
+    assert_int_equal(state_resets, 0);
+
+    /* One partition is enough to mean a state: the set up says what is
+     * wrong with it */
+    setup(NULL);
+    board.state.backup_part_uu = DISK_UU;
+    assert_int_equal(board_setup(), PB_OK);
+    assert_ptr_equal(state_cfg, &board.state);
+
+    /* Not after a table that failed, like the policy */
+    setup(NULL);
+    board.state = (struct pbstate_config)PBSTATE(DISK_UU, DISK_UU);
+    rc.ptbl = -PB_ERR_IO;
+    assert_int_equal(board_setup(), -PB_ERR_IO);
+    assert_null(state_cfg);
+    assert_null(policy_cfg);
+}
+
+/* board.md 2.1: a state that can't be set up is a failed step, and the one
+ * that doesn't skip the next. The policy is set up all the same, so that it
+ * marks its partitions; late_init() is skipped, the handover is set up, and
+ * the state's error is the one returned. */
+static void test_failed_state_sets_up_the_policy(void **state)
+{
+    (void)state;
+
+    board.state = (struct pbstate_config)PBSTATE(DISK_UU, DISK_UU);
+    rc.state = -PB_ERR_IO;
+    assert_int_equal(board_setup(), -PB_ERR_IO);
+    assert_string_equal(calls, "rot slc init ptbl state policy handover boot ");
+    assert_ptr_equal(policy_cfg, &test_policy_config);
+    assert_driver(true);
+
+    /* The policy fails too: the state's error, which came first */
+    setup(NULL);
+    board.state = (struct pbstate_config)PBSTATE(DISK_UU, DISK_UU);
+    rc.state = -PB_ERR_NOT_FOUND;
+    rc.policy = -PB_ERR_PARAM;
+    assert_int_equal(board_setup(), -PB_ERR_NOT_FOUND);
+    assert_string_equal(calls, "rot slc init ptbl state policy handover boot ");
+
+    /* The state is fine and the policy fails: the policy's */
+    setup(NULL);
+    board.state = (struct pbstate_config)PBSTATE(DISK_UU, DISK_UU);
+    rc.policy = -PB_ERR_PARAM;
+    assert_int_equal(board_setup(), -PB_ERR_PARAM);
+    assert_string_equal(calls, "rot slc init ptbl state policy handover boot ");
 }
 
 /* Command mode installs the table, its boot commands need the driver */
@@ -1348,6 +1433,8 @@ int main(void)
         cmocka_unit_test_setup(test_failed_rot_or_slc_sets_up_the_handover, setup),
         cmocka_unit_test_setup(test_failed_hook_sets_up_the_handover, setup),
         cmocka_unit_test_setup(test_failed_policy_sets_up_the_handover, setup),
+        cmocka_unit_test_setup(test_state, setup),
+        cmocka_unit_test_setup(test_failed_state_sets_up_the_policy, setup),
         cmocka_unit_test_setup(test_no_partition_table, setup),
         cmocka_unit_test_setup(test_ptbl_device_flags, setup),
         cmocka_unit_test_setup(test_readable_parts, setup),

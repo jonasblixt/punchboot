@@ -234,9 +234,9 @@ pb_unit_test(test_fuse_bio SOURCES
     ${PROJECT_SOURCE_DIR}/src/drivers/fuse/test_fuse_bio.c
 )
 
-pb_unit_test(test_ab_state SOURCES
+pb_unit_test(test_policy_ab SOURCES
     ${PROJECT_SOURCE_DIR}/src/bio.c
-    ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/policy_ab.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
@@ -246,17 +246,17 @@ pb_unit_test(test_ab_state SOURCES
 # from host_speculative_defconfig, has the host's watchdog fake and the mode).
 # Its test is the same file and module built with the symbol, which changes
 # nothing else in the build; what A/B does with a viable candidate runs in both
-add_executable(test_ab_state_speculative test_ab_state.c
+add_executable(test_policy_ab_speculative test_policy_ab.c
     ${PROJECT_SOURCE_DIR}/src/bio.c
-    ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/policy_ab.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
-target_compile_definitions(test_ab_state_speculative PRIVATE CONFIG_BOOT_AB_SPECULATIVE=1)
-target_include_directories(test_ab_state_speculative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_ab_state_speculative PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
-add_test(NAME unit.test_ab_state_speculative COMMAND test_ab_state_speculative)
-set_tests_properties(unit.test_ab_state_speculative PROPERTIES LABELS unit TIMEOUT 60)
+target_compile_definitions(test_policy_ab_speculative PRIVATE CONFIG_BOOT_AB_SPECULATIVE=1)
+target_include_directories(test_policy_ab_speculative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_policy_ab_speculative PRIVATE pb_unit_fakes PkgConfig::CMOCKA)
+add_test(NAME unit.test_policy_ab_speculative COMMAND test_policy_ab_speculative)
+set_tests_properties(unit.test_policy_ab_speculative PROPERTIES LABELS unit TIMEOUT 60)
 
 # The symbol's dependencies are Kconfig's (rule 6: the watchdog), so their
 # test reads Kconfig

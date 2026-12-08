@@ -12,7 +12,7 @@
  * board.boot_policy is the object of the policy the board chose, the
  * policy's functions and the board's data for it, made by the policy's
  * macro: BOOT_POLICY_FIXED() (boot/policy_fixed.h), BOOT_POLICY_CHAIN()
- * (boot/policy_chain.h), BOOT_POLICY_AB() (boot/ab_state.h).
+ * (boot/policy_chain.h), BOOT_POLICY_AB() (boot/policy_ab.h).
  *
  * The core calls the board's policy through boot_policy_*() below. A policy
  * implements the functions of struct boot_policy_ops.

@@ -65,6 +65,12 @@ struct pbstate_config {
 int pbstate_setup(const struct pbstate_config *config);
 
 /**
+ * Does the board have a state: was pbstate_setup() given one, whatever came
+ * of it? A policy that needs the state asks at its own set up.
+ */
+bool pbstate_configured(void);
+
+/**
  * Can the state be written: were its partitions found? Not whether it is
  * known.
  */

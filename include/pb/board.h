@@ -44,6 +44,7 @@
 
 #include <boot/handover.h>
 #include <boot/image_regions.h>
+#include <boot/pbstate.h>
 #include <boot/policy.h>
 #include <pb/mmu.h>
 #include <pb/ptbl.h>
@@ -85,6 +86,12 @@ struct board {
      * of any table, also one an install makes. Absent: none */
     const unsigned char *const *readable_parts;
     size_t readable_parts_length;
+
+    /* pb's state, in two partitions: PBSTATE() (boot/pbstate.h, board.md
+     * 2.10). It holds the board's registers and what the boot source policy
+     * keeps; A/B needs it. Set up after the partition table and before the
+     * policy. Absent: no state */
+    struct pbstate_config state;
 
     /* The boot source policy: BOOT_POLICY_FIXED(), BOOT_POLICY_CHAIN() or
      * BOOT_POLICY_AB() */

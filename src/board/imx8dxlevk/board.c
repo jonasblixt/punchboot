@@ -8,10 +8,11 @@
  */
 
 #include <board/password.h>
-#include <boot/ab_state.h>
 #include <boot/atf.h>
 #include <boot/boot.h>
 #include <boot/image.h>
+#include <boot/pbstate.h>
+#include <boot/policy_ab.h>
 #include <drivers/mmc/imx_usdhc.h>
 #include <drivers/mmc/mmc_core.h>
 #include <drivers/partition/gpt.h>
@@ -303,9 +304,7 @@ static const struct gpt_table_list gpt_tables[] = {
     },
 };
 
-static const struct boot_ab_state_config boot_state_cfg = {
-    .primary_state_part_uu = PART_primary_state,
-    .backup_state_part_uu = PART_backup_state,
+static const struct boot_policy_ab_config boot_policy_cfg = {
     .sys_a_uu = PART_sys_a,
     .sys_b_uu = PART_sys_b,
 };
@@ -349,7 +348,8 @@ const struct board board = {
     .ptbl = PTBL_GPT(PART_user, gpt_tables),
     .readable_parts = readable_parts,
     .readable_parts_length = ARRAY_SIZE(readable_parts),
-    .boot_policy = BOOT_POLICY_AB(&boot_state_cfg),
+    .state = PBSTATE(PART_primary_state, PART_backup_state),
+    .boot_policy = BOOT_POLICY_AB(&boot_policy_cfg),
     .boot_handover = BOOT_HANDOVER_IMAGE(&boot_image),
     .boot_delivery = BOOT_DELIVERY_TFA(&boot_tfa),
     .image_regions = image_regions,

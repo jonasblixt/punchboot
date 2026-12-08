@@ -163,7 +163,7 @@ set(PB_CORE_SOURCES
     src/rot.c
     src/slc.c
     src/wire.c
-    src/boot/ab_state.c
+    src/boot/policy_ab.c
     src/boot/pbstate.c
     src/boot/pbstate_core.c
     src/boot/boot.c

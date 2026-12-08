@@ -383,9 +383,7 @@ NULL: nothing is loaded. Only a partition that is booted in place boots.
 
 ### 2.10 Data : state [optional]
 
-Added with D-110. **Not yet in the code (F-514)**: until then the state partitions are in A/B's
-configuration, 2.x's `struct boot_ab_state_config`, and the registers' functions are
-`boot_ab_state_read_board_reg()` and `boot_ab_state_write_board_reg()`.
+Added with D-110.
 
 pb's state (`boot.md` 3.7): the two partitions that hold it, a primary and a backup.
 

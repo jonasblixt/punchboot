@@ -5,12 +5,13 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * A/B boot state (src/boot/ab_state.c) on a ramdisk. The integration tests
+ * The A/B policy (src/boot/policy_ab.c) over pb's state (src/boot/pbstate.c)
+ * on a ramdisk, set up as board_setup() sets them up. The integration tests
  * (test_ab_state.py) cover switching and the common rollback; these cover the
  * other rollback cases, the speculative mode and I/O errors.
  *
- * Built twice (CMakeLists.txt): test_ab_state without
- * CONFIG_BOOT_AB_SPECULATIVE, as pb-host is, and test_ab_state_speculative
+ * Built twice (CMakeLists.txt): test_policy_ab without
+ * CONFIG_BOOT_AB_SPECULATIVE, as pb-host is, and test_policy_ab_speculative
  * with it. What A/B does with a viable candidate runs in both. Where it has
  * none, the first has the cases that end without a candidate and the second
  * speculative mode's, one test per rule of boot.md 3.6.
@@ -23,8 +24,9 @@
 
 #include <cmocka.h>
 
-#include <boot/ab_state.h>
 #include <boot/pb_state_blob.h>
+#include <boot/pbstate.h>
+#include <boot/policy_ab.h>
 #include <pb/bio.h>
 #include <pb/crc.h>
 #include <pb/pb.h>
@@ -50,18 +52,17 @@
 #define UU_OTHER \
     (const unsigned char *)"\xff\x4d\xdc\x6c\xad\x7a\x47\xe8\x87\x73\x67\x29\x39\x2d\xd1\xb5"
 
-static const struct boot_ab_state_config cfg_normal = {
-    .primary_state_part_uu = UU_PRIMARY,
-    .backup_state_part_uu = UU_BACKUP,
+/* The board's state (board.state): the two partitions */
+static const struct pbstate_config state_cfg = PBSTATE(UU_PRIMARY, UU_BACKUP);
+
+static const struct boot_policy_ab_config cfg_normal = {
     .sys_a_uu = UU_SYS_A,
     .sys_b_uu = UU_SYS_B,
 };
 
 /* The slots the other way round: its "A" is the partition System B. What
  * tells the object's configuration from cfg_normal in test_policy_object */
-static const struct boot_ab_state_config cfg_swapped = {
-    .primary_state_part_uu = UU_PRIMARY,
-    .backup_state_part_uu = UU_BACKUP,
+static const struct boot_policy_ab_config cfg_swapped = {
     .sys_a_uu = UU_SYS_B,
     .sys_b_uu = UU_SYS_A,
 };
@@ -72,6 +73,26 @@ static const struct boot_policy policy = BOOT_POLICY_AB(&cfg_swapped);
 static const struct boot_policy policy_normal = BOOT_POLICY_AB(&cfg_normal);
 /* What a board can't write with the macro: an object without a configuration */
 static const struct boot_policy no_config = { .ops = &boot_policy_ab_ops };
+
+/*
+ * What board_setup() does for a board with a state and A/B (board.md 2.1,
+ * 2.10): the state is set up, then the policy, also after a state that
+ * failed, and the state's error comes first.
+ */
+static int ab_setup_policy(const struct boot_policy *p)
+{
+    int state_rc = pbstate_setup(&state_cfg);
+    int policy_rc = p->ops->init(p);
+
+    return (state_rc != PB_OK) ? state_rc : policy_rc;
+}
+
+static int ab_setup(const struct boot_policy_ab_config *cfg)
+{
+    const struct boot_policy p = { .ops = &boot_policy_ab_ops, .config = cfg };
+
+    return ab_setup_policy(&p);
+}
 
 struct fixture {
     struct ramdisk *disk;
@@ -155,10 +176,10 @@ static void write_copy(struct fixture *f,
     memcpy(state_at(f, lba), &s, sizeof(s));
 }
 
-static void reboot(struct fixture *f, const struct boot_ab_state_config *cfg)
+static void reboot(struct fixture *f, const struct boot_policy_ab_config *cfg)
 {
     attach(f, true, true);
-    assert_int_equal(boot_ab_state_init(cfg), PB_OK);
+    assert_int_equal(ab_setup(cfg), PB_OK);
 }
 
 /*
@@ -249,19 +270,19 @@ static void test_not_initialized(void **state)
     uint32_t value;
     (void)state;
 
-    /* Without a configuration there is no state either */
-    assert_int_equal(boot_ab_state_init(NULL), -PB_ERR_PARAM);
+    /* Neither a state nor a configuration */
+    assert_int_equal(pbstate_setup(NULL), -PB_ERR_PARAM);
     assert_int_equal(boot_policy_ab_ops.init(&no_config), -PB_ERR_PARAM);
 
     assert_int_equal(boot_once(), -PB_ERR_STATE);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
-    assert_int_equal(boot_ab_state_set_boot_partition((unsigned char *)UU_SYS_A), -PB_ERR_STATE);
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_A), -PB_ERR_STATE);
     memset(uu, 0xff, sizeof(uu));
-    boot_ab_state_get_boot_partition(uu);
+    boot_policy_ab_ops.status(uu);
     assert_true(uuid_is_null(uu));
-    assert_string_equal(boot_ab_part_uu_to_name((unsigned char *)UU_SYS_A), "?");
-    assert_int_equal(boot_ab_state_write_board_reg(0, 1), -PB_ERR_STATE);
-    assert_int_equal(boot_ab_state_read_board_reg(0, &value), PB_OK);
+    assert_string_equal(boot_policy_ab_ops.system_name((unsigned char *)UU_SYS_A), "?");
+    assert_int_equal(pbstate_write_board_reg(0, 1), -PB_ERR_STATE);
+    assert_int_equal(pbstate_read_board_reg(0, &value), PB_OK);
 }
 
 static void test_init_requires_system_partitions(void **state)
@@ -269,11 +290,11 @@ static void test_init_requires_system_partitions(void **state)
     struct fixture *f = *state;
 
     attach(f, false, true);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
 
     bio_reset();
     assert_true(ramdisk_attach(f->disk, UU_DISK) >= 0);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
 }
 
 /* The partitions of attach(), but the one with the UUID 'missing' */
@@ -320,31 +341,29 @@ static void test_init_without_state_partitions_fails(void **state)
     write_state(f, PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0);
 
     attach(f, true, false);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
     /* System A and B are bootable anyway */
     assert_true(bio_get_flags(f->sys_a) & BIO_FLAG_BOOTABLE);
     assert_true(bio_get_flags(f->sys_b) & BIO_FLAG_BOOTABLE);
 
     /* Only the backup is missing, and the primary is good */
     attach_without(f, UU_BACKUP);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
 
     /* Only the primary */
     attach_without(f, UU_PRIMARY);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
 
     assert_int_equal(f->disk->reads, 0);
     assert_int_equal(f->disk->writes, 0);
     assert_disk_state(f, PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0);
 }
 
-/* Every function of the module that could read or write, after an init
- * that failed without the state partitions: an error or an empty answer,
- * and the disk isn't touched */
-static void assert_safe_without_the_state_partitions(struct fixture *f, const uint8_t *disk_before)
+/* A/B's own functions after a set up of the policy that failed: an error
+ * or an empty answer */
+static void assert_policy_safe(void)
 {
     uuid_t uu;
-    uint32_t value = 0xffffffff;
 
     assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_A), -PB_ERR_STATE);
     assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_B), -PB_ERR_STATE);
@@ -358,28 +377,49 @@ static void assert_safe_without_the_state_partitions(struct fixture *f, const ui
     assert_int_equal(boot_policy_ab_ops.next(uu), -PB_ERR_STATE);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
 
-    for (unsigned int i = 0; i < PB_STATE_NO_OF_BOARD_REGS; i++) {
-        assert_int_equal(boot_ab_state_write_board_reg(i, 0xb0a4d000 + i), -PB_ERR_STATE);
-        /* Nor is the register changed in memory, for a later write */
-        assert_int_equal(boot_ab_state_read_board_reg(i, &value), PB_OK);
-        assert_int_equal(value, 0);
-    }
-
     /* 'boot status': nothing is enabled, also not what an init before had */
     memset(uu, 0xff, sizeof(uu));
     boot_policy_ab_ops.status(uu);
     assert_true(uuid_is_null(uu));
+}
+
+/* Every function that could read or write, after a set up that failed
+ * without the state partitions: an error or an empty answer, and the disk
+ * isn't touched */
+static void assert_safe_without_the_state_partitions(struct fixture *f, const uint8_t *disk_before)
+{
+    uint32_t value = 0xffffffff;
+
+    assert_policy_safe();
+
+    for (unsigned int i = 0; i < PB_STATE_NO_OF_BOARD_REGS; i++) {
+        assert_int_equal(pbstate_write_board_reg(i, 0xb0a4d000 + i), -PB_ERR_STATE);
+        /* Nor is the register changed in memory, for a later write */
+        assert_int_equal(pbstate_read_board_reg(i, &value), PB_OK);
+        assert_int_equal(value, 0);
+    }
 
     assert_int_equal(f->disk->reads, 0);
     assert_int_equal(f->disk->writes, 0);
     assert_memory_equal(f->disk->data, disk_before, DISK_BLOCKS * RAMDISK_BLOCK_SIZE);
 }
 
+/* A slot is missing: the state is the board's and is set up all the same
+ * (D-110). It is read, and good, so nothing is written; the policy hands
+ * out and activates nothing */
+static void assert_safe_without_a_slot(struct fixture *f, const uint8_t *disk_before)
+{
+    assert_policy_safe();
+    assert_true(f->disk->reads > 0);
+    assert_int_equal(f->disk->writes, 0);
+    assert_memory_equal(f->disk->data, disk_before, DISK_BLOCKS * RAMDISK_BLOCK_SIZE);
+}
+
 /*
- * A/B's functions after an init that failed at one of its early returns
- * (F-393): no configuration, or a partition the configuration names isn't
- * in the table. init returned with the module's configuration set and its
- * two handles not: they were 0, the first block device, or those of an init
+ * The functions after a set up that failed at one of its early returns
+ * (F-393): no configuration, or a partition the board names isn't in the
+ * table. The set up returned with the configuration set and the state's two
+ * handles not: they were 0, the first block device, or those of a set up
  * before. 'boot activate' then answered OK and wrote the state over LBA 0 of
  * the disk, and a board register's write did the same.
  *
@@ -404,8 +444,13 @@ static void test_failed_init_leaves_the_functions_safe(void **state)
 
     for (unsigned int i = 0; i < 4; i++) {
         attach_without(f, missing[i]);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
-        assert_safe_without_the_state_partitions(f, disk_before);
+        f->disk->reads = 0;
+        assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
+
+        if (i < 2)
+            assert_safe_without_a_slot(f, disk_before);
+        else
+            assert_safe_without_the_state_partitions(f, disk_before);
     }
 
     /* The same after an init that worked, when the next one fails: no
@@ -417,15 +462,28 @@ static void test_failed_init_leaves_the_functions_safe(void **state)
 
     for (unsigned int i = 0; i < 4; i++) {
         attach_without(f, missing[i]);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_NOT_FOUND);
-        assert_safe_without_the_state_partitions(f, disk_before);
+        f->disk->reads = 0;
+        assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_NOT_FOUND);
+
+        if (i < 2)
+            assert_safe_without_a_slot(f, disk_before);
+        else
+            assert_safe_without_the_state_partitions(f, disk_before);
     }
 
-    /* And without a configuration */
+    /* A policy without a configuration, on a board with a state */
     attach(f, true, true);
-    assert_int_equal(boot_ab_state_init(NULL), -PB_ERR_PARAM);
-    assert_safe_without_the_state_partitions(f, disk_before);
+    f->disk->reads = 0;
+    assert_int_equal(ab_setup(NULL), -PB_ERR_PARAM);
+    assert_safe_without_a_slot(f, disk_before);
     assert_int_equal(boot_policy_ab_ops.init(&no_config), -PB_ERR_PARAM);
+    assert_safe_without_a_slot(f, disk_before);
+
+    /* And a board without a state: A/B keeps everything there, so its set
+     * up fails (board.md 2.5), and nothing is read */
+    f->disk->reads = 0;
+    assert_int_equal(pbstate_setup(NULL), -PB_ERR_PARAM);
+    assert_int_equal(policy_normal.ops->init(&policy_normal), -PB_ERR_PARAM);
     assert_safe_without_the_state_partitions(f, disk_before);
 
     free(disk_before);
@@ -446,19 +504,19 @@ static void test_failed_state_read_is_repaired_by_activate(void **state)
 
     write_state(f, PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
     reboot(f, &cfg_normal);
-    assert_int_equal(boot_ab_state_write_board_reg(1, 0xb0a4d001), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(1, 0xb0a4d001), PB_OK);
     f->disk->writes = 0;
 
     attach(f, true, true);
     f->disk->fail_reads_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
 
     /* No boot, with and without speculative mode, which would enable A and
      * write that; no register's write; a UUID that is no slot's is refused
      * as ever */
     assert_int_equal(boot_policy_ab_ops.next(uu), -PB_ERR_STATE);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
-    assert_int_equal(boot_ab_state_write_board_reg(0, 0xb0a4d000), -PB_ERR_STATE);
+    assert_int_equal(pbstate_write_board_reg(0, 0xb0a4d000), -PB_ERR_STATE);
     assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_OTHER),
                      -PB_ERR_PART_NOT_BOOTABLE);
     boot_policy_ab_ops.status(uu);
@@ -469,7 +527,7 @@ static void test_failed_state_read_is_repaired_by_activate(void **state)
     f->disk->fail_writes_after = 0;
     assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_A), -PB_ERR_IO);
     assert_int_equal(boot_policy_ab_ops.next(uu), -PB_ERR_STATE);
-    assert_int_equal(boot_ab_state_write_board_reg(0, 0xb0a4d000), -PB_ERR_STATE);
+    assert_int_equal(pbstate_write_board_reg(0, 0xb0a4d000), -PB_ERR_STATE);
     f->disk->fail_writes_after = -1;
     assert_int_equal(f->disk->writes, 0);
 
@@ -482,18 +540,18 @@ static void test_failed_state_read_is_repaired_by_activate(void **state)
     assert_memory_equal(uu, UU_SYS_A, 16);
     assert_int_equal(boot_once(), f->sys_a);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
-    assert_int_equal(boot_ab_state_write_board_reg(0, 0xb0a4d000), PB_OK);
-    assert_int_equal(boot_ab_state_read_board_reg(0, &value), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(0, 0xb0a4d000), PB_OK);
+    assert_int_equal(pbstate_read_board_reg(0, &value), PB_OK);
     assert_int_equal(value, 0xb0a4d000);
 
     /* The null UUID repairs it too: a state with nothing enabled */
     attach(f, true, true);
     f->disk->fail_reads_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     uuid_clear(uu);
     assert_int_equal(boot_policy_ab_ops.activate(uu), PB_OK);
     assert_disk_state(f, 0, 0, 0, 0);
-    assert_int_equal(boot_ab_state_write_board_reg(0, 1), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(0, 1), PB_OK);
 }
 
 #ifndef CONFIG_BOOT_AB_SPECULATIVE
@@ -501,7 +559,7 @@ static void test_init_blank_installs_defaults(void **state)
 {
     struct fixture *f = *state;
 
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_true(state_valid(f, PRIMARY_LBA));
     assert_true(state_valid(f, BACKUP_LBA));
     assert_int_equal(state_at(f, PRIMARY_LBA)->enable, 0);
@@ -517,7 +575,7 @@ static void test_init_bad_crc_is_repaired(void **state)
     write_state(f, PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
     state_at(f, PRIMARY_LBA)->crc ^= 1;
 
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_true(state_valid(f, PRIMARY_LBA));
     assert_int_equal(state_at(f, PRIMARY_LBA)->enable, PB_STATE_B_ENABLED);
 }
@@ -540,14 +598,14 @@ static void test_init_read_error_writes_no_defaults(void **state)
     /* Neither copy can be read */
     attach(f, true, true);
     f->disk->fail_reads_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     assert_int_equal(f->disk->writes, 0);
     assert_disk_state(f, PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
 
     /* Nothing of a failed read is used (bio.md 3.1), nor what the init
      * before it had: in memory nothing is enabled */
     memset(uu, 0xff, sizeof(uu));
-    boot_ab_state_get_boot_partition(uu);
+    boot_policy_ab_ops.status(uu);
     assert_true(uuid_is_null(uu));
 
     /* The fault passes: the state is what it was */
@@ -561,10 +619,10 @@ static void test_init_read_error_writes_no_defaults(void **state)
     state_at(f, PRIMARY_LBA)->crc ^= 1;
     attach(f, true, true);
     f->disk->fail_reads_after = 1;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     assert_int_equal(f->disk->writes, 0);
     assert_false(state_valid(f, PRIMARY_LBA));
-    boot_ab_state_get_boot_partition(uu);
+    boot_policy_ab_ops.status(uu);
     assert_true(uuid_is_null(uu));
 
     /* Read again, the primary is repaired from it */
@@ -607,16 +665,16 @@ static void test_init_primary_read_error(void **state)
     state_at(f, BACKUP_LBA)->crc ^= 1;
     attach_primary_apart(f, primary_disk);
     primary_disk->fail_reads_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     assert_int_equal(primary_disk->writes, 0);
     assert_int_equal(f->disk->writes, 0);
-    boot_ab_state_get_boot_partition(uu);
+    boot_policy_ab_ops.status(uu);
     assert_true(uuid_is_null(uu));
 
     /* Read again, it repairs the backup */
     primary_disk->fail_reads_after = -1;
     attach_primary_apart(f, primary_disk);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_memory_equal(
         state_at(f, BACKUP_LBA), ramdisk_block(primary_disk, 0), RAMDISK_BLOCK_SIZE);
     assert_true(state_valid(f, BACKUP_LBA));
@@ -638,7 +696,7 @@ static void test_init_read_error_with_a_good_copy(void **state)
     /* The backup can't be read */
     write_state(f, PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
     f->disk->fail_reads_after = 1;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(f->disk->writes, 1);
     assert_disk_state(f, PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
     assert_int_equal(boot_once(), f->sys_b);
@@ -649,7 +707,7 @@ static void test_init_read_error_with_a_good_copy(void **state)
     write_state(f, PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0);
     attach_primary_apart(f, primary_disk);
     primary_disk->fail_reads_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(primary_disk->writes, 1);
     assert_memory_equal(
         ramdisk_block(primary_disk, 0), state_at(f, BACKUP_LBA), RAMDISK_BLOCK_SIZE);
@@ -699,9 +757,9 @@ static void test_init_copies_that_differ_get_the_primarys_state(void **state)
 
     /* The board's registers are part of the state: a difference in one
      * of them alone */
-    assert_int_equal(boot_ab_state_write_board_reg(2, 0x1234), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(2, 0x1234), PB_OK);
     memcpy(old_backup, state_at(f, BACKUP_LBA), sizeof(old_backup));
-    assert_int_equal(boot_ab_state_write_board_reg(2, 0x5678), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(2, 0x5678), PB_OK);
     memcpy(state_at(f, BACKUP_LBA), old_backup, sizeof(old_backup));
     assert_true(state_valid(f, BACKUP_LBA));
 
@@ -710,7 +768,7 @@ static void test_init_copies_that_differ_get_the_primarys_state(void **state)
     assert_int_equal(f->disk->writes, writes + 1);
     assert_memory_equal(state_at(f, BACKUP_LBA), state_at(f, PRIMARY_LBA), RAMDISK_BLOCK_SIZE);
     assert_true(state_valid(f, BACKUP_LBA));
-    assert_int_equal(boot_ab_state_read_board_reg(2, &value), PB_OK);
+    assert_int_equal(pbstate_read_board_reg(2, &value), PB_OK);
     assert_int_equal(value, 0x5678);
 }
 
@@ -726,7 +784,7 @@ static void test_init_copies_that_differ_and_no_write(void **state)
 
     /* The backup takes no write, which is the only one init tries (F-404) */
     f->disk->fail_writes_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(boot_once(), f->sys_b);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
     assert_int_equal(state_at(f, PRIMARY_LBA)->verified, PB_STATE_A_VERIFIED | PB_STATE_B_VERIFIED);
@@ -735,7 +793,7 @@ static void test_init_copies_that_differ_and_no_write(void **state)
 
     /* And again on the next boot */
     attach(f, true, true);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(boot_once(), f->sys_b);
     assert_int_equal(f->disk->writes, 0);
     assert_int_equal(state_at(f, BACKUP_LBA)->verified, PB_STATE_A_VERIFIED);
@@ -747,15 +805,15 @@ static void test_commit_write_errors(void **state)
 
     /* Blank disk: init writes the defaults, first the primary */
     f->disk->fail_writes_after = 0;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
 
     f->disk->fail_writes_after = 1;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     assert_true(state_valid(f, PRIMARY_LBA));
     assert_false(state_valid(f, BACKUP_LBA));
 
     f->disk->fail_writes_after = -1;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_true(state_valid(f, BACKUP_LBA));
 }
 
@@ -806,7 +864,7 @@ static void test_commit_erases_first(void **state)
     struct fixture *f = *state;
 
     attach_nor(f);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(erase_calls, 2);
     assert_int_equal(erased[0], PRIMARY_LBA);
     assert_int_equal(erased[1], BACKUP_LBA);
@@ -819,7 +877,7 @@ static void test_commit_erases_first(void **state)
     attach_nor(f);
     memset(state_at(f, PRIMARY_LBA), 0, RAMDISK_BLOCK_SIZE);
     erase_rc = -PB_ERR_IO;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), -PB_ERR_IO);
+    assert_int_equal(ab_setup(&cfg_normal), -PB_ERR_IO);
     assert_int_equal(erase_calls, 1);
     assert_false(state_valid(f, PRIMARY_LBA));
 }
@@ -833,12 +891,12 @@ static void test_commit_with_a_handle_that_isnt_one(void **state)
     unsigned int writes;
 
     attach_nor(f);
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     erase_calls = 0;
     writes = f->disk->writes;
 
     bio_reset();
-    assert_int_equal(boot_ab_state_write_board_reg(0, 1), -PB_ERR_PARAM);
+    assert_int_equal(pbstate_write_board_reg(0, 1), -PB_ERR_PARAM);
     assert_int_equal(erase_calls, 0);
     assert_int_equal(f->disk->writes, writes);
 }
@@ -860,7 +918,7 @@ static int init_counting_writes(struct fixture *f)
 {
     attach(f, true, true);
     memset(f->disk->block_writes, 0, DISK_BLOCKS * sizeof(*f->disk->block_writes));
-    return boot_ab_state_init(&cfg_normal);
+    return ab_setup(&cfg_normal);
 }
 
 /*
@@ -934,7 +992,7 @@ static void test_backup_repair_erases_the_backup_only(void **state)
     attach_nor(f);
     memset(f->disk->block_writes, 0, DISK_BLOCKS * sizeof(*f->disk->block_writes));
 
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(erase_calls, 1);
     assert_int_equal(erased[0], BACKUP_LBA);
     assert_int_equal(erased_blocks[0], 1);
@@ -975,7 +1033,7 @@ static void test_state_in_blocks_of_another_size(void **state)
             erase_calls = 0;
             erase_rc = PB_OK;
 
-            assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+            assert_int_equal(ab_setup(&cfg_normal), PB_OK);
 
             /* The second boot finds both copies and writes nothing */
             assert_int_equal(erase_calls, boot == 0 ? 2 : 0);
@@ -1077,7 +1135,7 @@ static void assert_rollback_without_a_write(struct fixture *f,
     /* The next boots, with the fault: the same */
     for (unsigned int boot = 0; boot < 2; boot++) {
         attach(f, true, true);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
         assert_int_equal(boot_once(), target);
         assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
         assert_disk_state(f, enable, verified, 0, 0);
@@ -1120,7 +1178,7 @@ static void test_rollback_that_cannot_be_written_is_handed_out(void **state)
 
     attach(f, true, true);
     f->disk->fail_writes_after = 1;
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_int_equal(boot_once(), f->sys_a);
     assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
     assert_int_equal(state_at(f, PRIMARY_LBA)->error, PB_STATE_ERROR_B_ROLLBACK);
@@ -1157,7 +1215,7 @@ static void assert_no_trial_without_a_write(struct fixture *f,
     /* Every boot with the fault, more of them than the trial has attempts */
     for (unsigned int boot = 0; boot < 4; boot++) {
         attach(f, true, true);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
         assert_int_equal(boot_once(), other);
         assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_FALLBACK);
         assert_disk_state(f, enable, verified, 2, 0);
@@ -1207,7 +1265,7 @@ static void test_trial_attempt_that_cannot_be_written_and_no_verified_slot(void 
     /* More boots with the fault than it has attempts: the trial each time */
     for (unsigned int boot = 0; boot < 5; boot++) {
         attach(f, true, true);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
         assert_int_equal(boot_once(), f->sys_a);
         assert_int_equal(boot_policy_ab_ops.mode(), BOOT_POLICY_MODE_NORMAL);
         assert_disk_state(f, PB_STATE_A_ENABLED, 0, 3, 0);
@@ -1230,13 +1288,13 @@ static void test_set_boot_partition(void **state)
 
     reboot(f, &cfg_normal);
 
-    assert_int_equal(boot_ab_state_set_boot_partition((unsigned char *)UU_SYS_B), PB_OK);
-    boot_ab_state_get_boot_partition(uu);
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_B), PB_OK);
+    boot_policy_ab_ops.status(uu);
     assert_memory_equal(uu, UU_SYS_B, 16);
     assert_int_equal(state_at(f, PRIMARY_LBA)->verified, PB_STATE_B_VERIFIED);
 
-    assert_int_equal(boot_ab_state_set_boot_partition((unsigned char *)UU_SYS_A), PB_OK);
-    boot_ab_state_get_boot_partition(uu);
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_A), PB_OK);
+    boot_policy_ab_ops.status(uu);
     assert_memory_equal(uu, UU_SYS_A, 16);
 }
 
@@ -1254,7 +1312,7 @@ static void test_activate_unknown_uuid_changes_nothing(void **state)
     /* A state with every field set: B on trial, A confirmed, an error bit */
     write_state(f, PB_STATE_B_ENABLED, PB_STATE_A_VERIFIED, 2, PB_STATE_ERROR_A_ROLLBACK);
     reboot(f, &cfg_normal);
-    assert_int_equal(boot_ab_state_write_board_reg(1, 0xb0a4d001), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(1, 0xb0a4d001), PB_OK);
     memcpy(&before, state_at(f, PRIMARY_LBA), sizeof(before));
     unsigned int writes = f->disk->writes;
 
@@ -1271,7 +1329,7 @@ static void test_activate_unknown_uuid_changes_nothing(void **state)
 
     /* The next write of the state has what was there: all 512 bytes, but
      * the register it writes and the CRC */
-    assert_int_equal(boot_ab_state_write_board_reg(0, 0xb0a4d000), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(0, 0xb0a4d000), PB_OK);
     before.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0xb0a4d000;
     before.crc = 0;
     before.crc = crc32(0, (const uint8_t *)&before, sizeof(before));
@@ -1292,9 +1350,9 @@ static void test_part_names(void **state)
     struct fixture *f = *state;
 
     reboot(f, &cfg_normal);
-    assert_string_equal(boot_ab_part_uu_to_name((unsigned char *)UU_SYS_A), "A");
-    assert_string_equal(boot_ab_part_uu_to_name((unsigned char *)UU_SYS_B), "B");
-    assert_string_equal(boot_ab_part_uu_to_name((unsigned char *)UU_OTHER), "?");
+    assert_string_equal(boot_policy_ab_ops.system_name((unsigned char *)UU_SYS_A), "A");
+    assert_string_equal(boot_policy_ab_ops.system_name((unsigned char *)UU_SYS_B), "B");
+    assert_string_equal(boot_policy_ab_ops.system_name((unsigned char *)UU_OTHER), "?");
 
     /* They are the policy's names for the handover (boot.md 5.6) */
     assert_string_equal(boot_policy_ab_ops.system_name((unsigned char *)UU_SYS_B), "B");
@@ -1308,15 +1366,170 @@ static void test_board_regs(void **state)
 
     reboot(f, &cfg_normal);
 
-    assert_int_equal(boot_ab_state_write_board_reg(3, 0xcafe), PB_OK);
-    assert_int_equal(boot_ab_state_read_board_reg(3, &value), PB_OK);
+    assert_int_equal(pbstate_write_board_reg(3, 0xcafe), PB_OK);
+    assert_int_equal(pbstate_read_board_reg(3, &value), PB_OK);
     assert_int_equal(value, 0xcafe);
     /* Registers are stored from the end */
     assert_int_equal(state_at(f, PRIMARY_LBA)->board_regs[0], 0xcafe);
 
-    assert_int_equal(boot_ab_state_write_board_reg(PB_STATE_NO_OF_BOARD_REGS, 1), -PB_ERR_PARAM);
-    assert_int_equal(boot_ab_state_read_board_reg(PB_STATE_NO_OF_BOARD_REGS, &value),
-                     -PB_ERR_PARAM);
+    assert_int_equal(pbstate_write_board_reg(PB_STATE_NO_OF_BOARD_REGS, 1), -PB_ERR_PARAM);
+    assert_int_equal(pbstate_read_board_reg(PB_STATE_NO_OF_BOARD_REGS, &value), -PB_ERR_PARAM);
+}
+
+/* Another policy's id, for the state's area (boot.md 3.7) */
+#define POLICY_OTHER 5
+
+/*
+ * boot.md 3.7 (D-110): the state's area holds another policy's data. That
+ * is a state A/B doesn't have: it hands out nothing from it and changes
+ * nothing of it. The board's registers are the board's whatever the policy.
+ * The host's repair, 'boot activate', installs a fresh area for A/B and
+ * keeps the rest of the block.
+ */
+static void test_another_policys_state(void **state)
+{
+    struct fixture *f = *state;
+    struct pb_boot_state s = { 0 };
+    uint32_t value = 0;
+    uuid_t uu;
+
+    s.magic = PB_STATE_MAGIC;
+    s.policy = POLICY_OTHER;
+    s.enable = PB_STATE_A_ENABLED; /* The other policy's own use of the word */
+    s.verified = PB_STATE_A_VERIFIED;
+    s.policy_rz[3] = 0x44;
+    s.rz[9] = 0x55;
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0x1234;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    memcpy(state_at(f, PRIMARY_LBA), &s, sizeof(s));
+    memcpy(state_at(f, BACKUP_LBA), &s, sizeof(s));
+
+    /* The state is good: its set up doesn't fail */
+    reboot(f, &cfg_normal);
+    assert_int_equal(f->disk->writes, 0);
+
+    assert_int_equal(boot_once(), -PB_ERR_STATE);
+    memset(uu, 0xff, sizeof(uu));
+    boot_policy_ab_ops.status(uu);
+    assert_true(uuid_is_null(uu));
+    assert_null(pbstate_policy_area(PB_STATE_POLICY_AB));
+    assert_non_null(pbstate_policy_area(POLICY_OTHER));
+    assert_int_equal(f->disk->writes, 0);
+    assert_memory_equal(state_at(f, PRIMARY_LBA), &s, sizeof(s));
+
+    assert_int_equal(pbstate_read_board_reg(0, &value), PB_OK);
+    assert_int_equal(value, 0x1234);
+
+    /* A partition that isn't a slot still changes nothing */
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_OTHER),
+                     -PB_ERR_PART_NOT_BOOTABLE);
+    assert_int_equal(f->disk->writes, 0);
+    assert_non_null(pbstate_policy_area(POLICY_OTHER));
+
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_B), PB_OK);
+
+    memset(&s, 0, sizeof(s));
+    s.magic = PB_STATE_MAGIC;
+    s.enable = PB_STATE_B_ENABLED;
+    s.verified = PB_STATE_B_VERIFIED;
+    s.rz[9] = 0x55;
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0x1234;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    assert_memory_equal(state_at(f, PRIMARY_LBA), &s, sizeof(s));
+    assert_memory_equal(state_at(f, BACKUP_LBA), &s, sizeof(s));
+
+    assert_int_equal(boot_once(), f->sys_b);
+    assert_null(pbstate_policy_area(POLICY_OTHER));
+}
+
+/*
+ * boot.md 3.7 (D-110): an area of all zeros is nobody's. The policy that
+ * asks takes it, and its id is written with its next write: a blank state
+ * goes to the board's policy, whichever it is. Once it holds that policy's
+ * data it isn't A/B's.
+ */
+static void test_an_area_of_zeros_is_taken(void **state)
+{
+    struct fixture *f = *state;
+    uint8_t *area;
+
+    /* A blank disk: the defaults, which are A/B's with nothing enabled */
+    reboot(f, &cfg_normal);
+    assert_disk_state(f, 0, 0, 0, 0);
+
+    area = pbstate_policy_area(POLICY_OTHER);
+    assert_non_null(area);
+    /* Taken in memory, not yet on the disk */
+    assert_disk_state(f, 0, 0, 0, 0);
+
+    /* And back, while it is zeros */
+    assert_non_null(pbstate_policy_area(PB_STATE_POLICY_AB));
+    assert_disk_state(f, 0, 0, 0, 0);
+
+    area = pbstate_policy_area(POLICY_OTHER);
+    assert_non_null(area);
+    area[PB_STATE_POLICY_AREA_SIZE - 1] = 0x7e;
+    assert_int_equal(pbstate_commit(), PB_OK);
+
+    assert_int_equal(state_at(f, PRIMARY_LBA)->policy, POLICY_OTHER);
+    assert_int_equal(state_at(f, BACKUP_LBA)->policy, POLICY_OTHER);
+    assert_int_equal(state_at(f, PRIMARY_LBA)->policy_rz[sizeof(state_at(f, 0)->policy_rz) - 1],
+                     0x7e);
+    assert_true(state_valid(f, PRIMARY_LBA));
+    assert_true(state_valid(f, BACKUP_LBA));
+
+    /* After a reset A/B finds a state that isn't its own */
+    reboot(f, &cfg_normal);
+    assert_int_equal(boot_once(), -PB_ERR_STATE);
+    assert_null(pbstate_policy_area(PB_STATE_POLICY_AB));
+    assert_ptr_equal(pbstate_policy_area(POLICY_OTHER), area);
+}
+
+/*
+ * board.md 2.10 (D-110): the state is the board's, with or without a policy
+ * that uses it. Its registers are written and read with no policy set up,
+ * and a policy's writes keep them.
+ */
+static void test_the_state_without_a_policy(void **state)
+{
+    struct fixture *f = *state;
+    uint32_t value = 0;
+
+    attach(f, true, true);
+    assert_int_equal(pbstate_setup(&state_cfg), PB_OK);
+    assert_true(pbstate_configured());
+    assert_true(pbstate_writable());
+
+    assert_int_equal(pbstate_write_board_reg(2, 0xcafe0002), PB_OK);
+    assert_int_equal(state_at(f, PRIMARY_LBA)->board_regs[1], 0xcafe0002);
+    assert_int_equal(state_at(f, BACKUP_LBA)->board_regs[1], 0xcafe0002);
+    assert_int_equal(state_at(f, PRIMARY_LBA)->policy, PB_STATE_POLICY_AB);
+
+    /* A reset, then A/B on the same state */
+    reboot(f, &cfg_normal);
+    assert_int_equal(boot_policy_ab_ops.activate((unsigned char *)UU_SYS_A), PB_OK);
+    assert_int_equal(pbstate_read_board_reg(2, &value), PB_OK);
+    assert_int_equal(value, 0xcafe0002);
+    assert_int_equal(state_at(f, PRIMARY_LBA)->board_regs[1], 0xcafe0002);
+
+    /* A set up whose partitions aren't there is still a board with a
+     * state; one without the board's data isn't */
+    attach(f, true, false);
+    assert_int_equal(pbstate_setup(&state_cfg), -PB_ERR_NOT_FOUND);
+    assert_true(pbstate_configured());
+    assert_false(pbstate_writable());
+    assert_null(pbstate_policy_area(PB_STATE_POLICY_AB));
+    assert_null(pbstate_policy_install(PB_STATE_POLICY_AB));
+    assert_int_equal(pbstate_commit(), -PB_ERR_STATE);
+
+    assert_int_equal(pbstate_setup(NULL), -PB_ERR_PARAM);
+    assert_false(pbstate_configured());
+    assert_false(pbstate_writable());
+    assert_int_equal(pbstate_write_board_reg(2, 1), -PB_ERR_STATE);
+    assert_int_equal(pbstate_read_board_reg(2, &value), PB_OK);
+    assert_int_equal(value, 0);
+    assert_int_equal(pbstate_read_board_reg(PB_STATE_NO_OF_BOARD_REGS, &value), -PB_ERR_PARAM);
+    assert_int_equal(pbstate_write_board_reg(PB_STATE_NO_OF_BOARD_REGS, 1), -PB_ERR_PARAM);
 }
 
 /* The policy the way src/board.c uses it: only through the board's object
@@ -1336,10 +1549,10 @@ static void test_policy_object(void **state)
 
     /* An error of the module's is init's answer */
     attach(f, false, true);
-    assert_int_equal(policy.ops->init(&policy), -PB_ERR_NOT_FOUND);
+    assert_int_equal(ab_setup_policy(&policy), -PB_ERR_NOT_FOUND);
 
     attach(f, true, true);
-    assert_int_equal(policy.ops->init(&policy), PB_OK);
+    assert_int_equal(ab_setup_policy(&policy), PB_OK);
 
     /* The state's slot B is the partition System A, only with the object's
      * configuration */
@@ -1370,7 +1583,7 @@ static void test_init_marks_the_candidates(void **state)
     assert_false(bio_get_flags(f->sys_a) & BIO_FLAG_BOOTABLE);
     assert_false(bio_get_flags(f->sys_b) & BIO_FLAG_BOOTABLE);
 
-    assert_int_equal(policy_normal.ops->init(&policy_normal), PB_OK);
+    assert_int_equal(ab_setup_policy(&policy_normal), PB_OK);
 
     assert_true(bio_get_flags(f->sys_a) & BIO_FLAG_BOOTABLE);
     assert_true(bio_get_flags(f->sys_b) & BIO_FLAG_BOOTABLE);
@@ -1379,7 +1592,7 @@ static void test_init_marks_the_candidates(void **state)
     assert_false(bio_get_flags(bio_get_part_by_uu(UU_DISK)) & BIO_FLAG_BOOTABLE);
 
     /* It can run again (after a table is installed, boot.md 3.1) */
-    assert_int_equal(policy_normal.ops->init(&policy_normal), PB_OK);
+    assert_int_equal(ab_setup_policy(&policy_normal), PB_OK);
     assert_true(bio_get_flags(f->sys_a) & BIO_FLAG_BOOTABLE);
 }
 
@@ -1613,7 +1826,7 @@ static void test_writes_with_a_viable_candidate(void **state)
     unsigned int writes;
 
     /* A blank disk: the defaults */
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_disk_state(f, 0, 0, 0, 0);
 
     /* A confirmed slot: nothing is written */
@@ -1680,7 +1893,7 @@ static void assert_rollback_keeps_the_bit(struct fixture *f,
     write_state(f, enable, verified, 0, error_before);
     reboot(f, &cfg_normal);
     for (unsigned int i = 0; i < PB_STATE_NO_OF_BOARD_REGS; i++)
-        assert_int_equal(boot_ab_state_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
+        assert_int_equal(pbstate_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
     memcpy(&expected, state_at(f, PRIMARY_LBA), sizeof(expected));
     reboot(f, &cfg_normal);
 
@@ -1922,7 +2135,7 @@ static void test_speculative_starts_with_nothing_enabled(void **state)
     uuid_t uu;
 
     /* A blank disk: init installs the defaults */
-    assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+    assert_int_equal(ab_setup(&cfg_normal), PB_OK);
     assert_disk_state(f, 0, 0, 0, 0);
     assert_int_equal(hand_out(uu), f->sys_a);
     assert_mode(SPECULATIVE);
@@ -2373,7 +2586,7 @@ static void test_speculative_writes_only_enable(void **state)
     write_state(f, PB_STATE_A_ENABLED, 0, 0, PB_STATE_ERROR_A_ROLLBACK | PB_STATE_ERROR_B_ROLLBACK);
     reboot(f, &cfg_normal);
     for (unsigned int i = 0; i < PB_STATE_NO_OF_BOARD_REGS; i++)
-        assert_int_equal(boot_ab_state_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
+        assert_int_equal(pbstate_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
 
     for (unsigned int boot = 0; boot < 4; boot++) {
         bool b_turn = (boot % 2 == 0);
@@ -2394,7 +2607,7 @@ static void test_speculative_writes_only_enable(void **state)
         f, 0, PB_STATE_B_VERIFIED, 3, PB_STATE_ERROR_A_ROLLBACK | PB_STATE_ERROR_B_ROLLBACK);
     reboot(f, &cfg_normal);
     for (unsigned int i = 0; i < PB_STATE_NO_OF_BOARD_REGS; i++)
-        assert_int_equal(boot_ab_state_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
+        assert_int_equal(pbstate_write_board_reg(i, 0xb0a4d000 + i), PB_OK);
 
     memcpy(&before, state_at(f, PRIMARY_LBA), sizeof(before));
     assert_int_equal(before.enable, 0);
@@ -2432,7 +2645,7 @@ static void test_speculative_alternation_that_cannot_be_written_is_handed_out(vo
     /* It hangs: the reset finds the state as it was, and B again */
     for (unsigned int boot = 0; boot < 3; boot++) {
         attach(f, true, true);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
         assert_int_equal(hand_out(uu), f->sys_b);
         assert_mode(SPECULATIVE);
         assert_disk_state(f, PB_STATE_A_ENABLED, 0, 0, 0);
@@ -2453,7 +2666,7 @@ static void test_speculative_alternation_that_cannot_be_written_is_handed_out(vo
 
     for (unsigned int boot = 0; boot < 2; boot++) {
         attach(f, true, true);
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
         assert_int_equal(hand_out(uu), f->sys_a);
         assert_mode(SPECULATIVE);
         assert_disk_state(f, 0, 0, 0, 0);
@@ -2489,7 +2702,7 @@ static void test_speculative_backup_that_cannot_be_written(void **state)
         /* Init writes the backup alone (F-404), the commit the primary first */
         attach(f, true, true);
         f->disk->fail_writes_after = 0;
-        assert_int_equal(boot_ab_state_init(&cfg_normal), PB_OK);
+        assert_int_equal(ab_setup(&cfg_normal), PB_OK);
 
         f->disk->fail_writes_after = 1;
         assert_int_equal(hand_out(uu), b_turn ? f->sys_b : f->sys_a);
@@ -2620,6 +2833,9 @@ int main(void)
         AB_TEST(test_activate_unknown_uuid_changes_nothing),
         AB_TEST(test_part_names),
         AB_TEST(test_board_regs),
+        AB_TEST(test_another_policys_state),
+        AB_TEST(test_an_area_of_zeros_is_taken),
+        AB_TEST(test_the_state_without_a_policy),
         AB_TEST(test_policy_object),
         AB_TEST(test_init_marks_the_candidates),
         AB_TEST(test_fallback_to_the_verified_slot),

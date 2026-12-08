@@ -10,10 +10,11 @@
  */
 
 #include <board_defs.h>
-#include <boot/ab_state.h>
 #include <boot/boot.h>
 #include <boot/image.h>
 #include <boot/image_helpers.h>
+#include <boot/pbstate.h>
+#include <boot/policy_ab.h>
 #include <drivers/fuse/test_fuse_bio.h>
 #include <drivers/partition/gpt.h>
 #include <drivers/partition/static.h>
@@ -397,13 +398,13 @@ static int board_late_init(void)
     // For 'test_board_regs'
     // If bit 0 in register 0 is set, we should set bit 0 in register 3
     uint32_t board_reg;
-    rc = boot_ab_state_read_board_reg(0, &board_reg);
+    rc = pbstate_read_board_reg(0, &board_reg);
 
     if (rc != PB_OK)
         return rc;
 
     if (board_reg & 1)
-        return boot_ab_state_write_board_reg(3, 1);
+        return pbstate_write_board_reg(3, 1);
 
     return PB_OK;
 }
@@ -482,9 +483,7 @@ DEFINE_COMMAND("test-boot-stop",
                "Stops the next boot: early:abort, early:fail, late:abort or late:fail",
                cmd_test_boot_stop);
 
-static const struct boot_ab_state_config boot_state_cfg = {
-    .primary_state_part_uu = PART_primary_state,
-    .backup_state_part_uu = PART_backup_state,
+static const struct boot_policy_ab_config boot_policy_cfg = {
     .sys_a_uu = PART_sys_a,
     .sys_b_uu = PART_sys_b,
 };
@@ -538,6 +537,11 @@ static void host_policy_status(uuid_t part_uu)
     boot_policy_ab_ops.status(part_uu);
 }
 
+static const char *host_policy_system_name(uuid_t part_uu)
+{
+    return boot_policy_ab_ops.system_name(part_uu);
+}
+
 static const struct boot_policy_ops host_policy_ops = {
     .init = host_policy_init,
     .next = host_policy_next,
@@ -545,7 +549,7 @@ static const struct boot_policy_ops host_policy_ops = {
     .mode = host_policy_mode,
     .activate = host_policy_activate,
     .status = host_policy_status,
-    .system_name = boot_ab_part_uu_to_name,
+    .system_name = host_policy_system_name,
 };
 
 /*
@@ -574,7 +578,8 @@ const struct board board = {
     .ptbl = PTBL_GPT(PART_disk, gpt_tables),
     .readable_parts = readable_parts,
     .readable_parts_length = ARRAY_SIZE(readable_parts),
-    .boot_policy = { .ops = &host_policy_ops, .config = &boot_state_cfg },
+    .state = PBSTATE(PART_primary_state, PART_backup_state),
+    .boot_policy = { .ops = &host_policy_ops, .config = &boot_policy_cfg },
     .late_init = board_late_init,
     .boot_handover = BOOT_HANDOVER_IMAGE(&boot_image),
     .image_regions = image_regions,

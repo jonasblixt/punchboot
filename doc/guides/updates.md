@@ -19,18 +19,18 @@ guide cites them and adds nothing they don't say.
 
 ## 2. The board
 
-The board names the four partitions in a `struct boot_ab_state_config` and makes its policy
-with `BOOT_POLICY_AB()` (`board.md` 2.5, jiffy's `board.c`):
+The board names the two state partitions as its `state`, the two slots in a
+`struct boot_policy_ab_config`, and makes its policy with `BOOT_POLICY_AB()` (`board.md` 2.5 and
+2.10, jiffy's `board.c`):
 
 ```c
-static const struct boot_ab_state_config boot_state_cfg = {
-    .primary_state_part_uu = PART_primary_state,
-    .backup_state_part_uu = PART_backup_state,
+static const struct boot_policy_ab_config boot_policy_cfg = {
     .sys_a_uu = PART_sys_a,
     .sys_b_uu = PART_sys_b,
 };
 
-    .boot_policy = BOOT_POLICY_AB(&boot_state_cfg),
+    .state = PBSTATE(PART_primary_state, PART_backup_state),
+    .boot_policy = BOOT_POLICY_AB(&boot_policy_cfg),
 ```
 
 The state partitions are in the board's partition table like the slots. The OS finds them by
