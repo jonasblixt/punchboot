@@ -237,6 +237,7 @@ pb_unit_test(test_fuse_bio SOURCES
 pb_unit_test(test_ab_state SOURCES
     ${PROJECT_SOURCE_DIR}/src/bio.c
     ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
 
@@ -248,6 +249,7 @@ pb_unit_test(test_ab_state SOURCES
 add_executable(test_ab_state_speculative test_ab_state.c
     ${PROJECT_SOURCE_DIR}/src/bio.c
     ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate.c
     ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
 target_compile_definitions(test_ab_state_speculative PRIVATE CONFIG_BOOT_AB_SPECULATIVE=1)

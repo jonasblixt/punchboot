@@ -10,147 +10,34 @@
 #include <boot/ab_state.h>
 #include <boot/boot.h>
 #include <boot/pb_state_blob.h>
+#include <boot/pbstate.h>
 #include <pb/bio.h>
-#include <pb/crc.h>
-#include <pb/dma.h>
 #include <pb/pb.h>
 #include <stdio.h>
 #include <string.h>
 #include <uuid.h>
 
-static bio_dev_t primary_part, backup_part;
-/* Read by a device: each owns its cache lines (bio.md 3.1). In .bss, not
- * PB_DMA_BUFFER()'s .no_init: after an init that found no partitions the
- * state is read with no copy read into it, and is zeros, as it always was */
-PB_STATIC_ASSERT(sizeof(struct pb_boot_state) % PB_DMA_ALIGN == 0, "whole lines");
-/* Read by the boot and command mode, after plat_init() */
-static struct pb_boot_state boot_state __aligned(PB_DMA_ALIGN) __dram_bss;
-static struct pb_boot_state boot_state_backup __aligned(PB_DMA_ALIGN) __dram_bss;
 static const struct boot_ab_state_config *cfg;
+/* A/B's area of pb's state (boot/pbstate.h), while a function that has
+ * asked for it runs */
+static struct pb_ab_state *ab;
 /* This boot's candidates: how many were handed out, and the first one */
 static unsigned int handed_out;
 static const unsigned char *first_slot;
 static enum boot_policy_mode mode;
-/*
- * How far init got (F-393): after one that failed, every function is safe to
- * call.
- *
- * parts_found: the state partitions are in the table and the two handles
- * are theirs. Without it nothing is read or written.
- *
- * state_known: the state in memory is the one that was read, or the
- * defaults for a state that was read and is bad. When a copy couldn't be
- * read and no good one was found it isn't: nothing boots from the state in
- * memory and nothing of it is written over the copy on the disk, but by
- * 'boot activate', which is the host's repair (board.md 2.1).
- */
-static bool parts_found;
-static bool state_known;
-
-/* The CRC is over the state with its crc field zero. The state is left as
- * it was read */
-static int validate(struct pb_boot_state *state)
-{
-    uint32_t crc = state->crc;
-    int err = PB_OK;
-
-    if (state->magic != PB_STATE_MAGIC) {
-        LOG_ERR("Incorrect magic");
-        err = -PB_ERR;
-        goto config_err_out;
-    }
-
-    state->crc = 0;
-
-    if (crc != crc32(0, (uint8_t *)state, sizeof(struct pb_boot_state))) {
-        LOG_ERR("CRC failed");
-        err = -PB_ERR;
-    }
-
-    state->crc = crc;
-
-config_err_out:
-    return err;
-}
-
-static void pb_boot_state_defaults(struct pb_boot_state *state)
-{
-    memset(state, 0, sizeof(struct pb_boot_state));
-    state->magic = PB_STATE_MAGIC;
-}
-
-/* On a medium that only clears bits when it is written (NOR) bio_write()
- * erases the state's blocks first, and pads the last one: the state is 512
- * bytes, a part of one block or several (bio.md 3.2, 3.3) */
-static int pb_boot_state_write(bio_dev_t part)
-{
-    return bio_write(part, 0, sizeof(struct pb_boot_state), &boot_state);
-}
-
-static int pb_boot_state_commit(void)
-{
-    int rc;
-
-    if (cfg == NULL || !parts_found)
-        return -PB_ERR_STATE;
-
-    boot_state.crc = 0;
-    uint32_t crc = crc32(0, (const uint8_t *)&boot_state, sizeof(struct pb_boot_state));
-    boot_state.crc = crc;
-
-    rc = pb_boot_state_write(primary_part);
-    if (rc != PB_OK)
-        goto config_commit_err;
-
-    rc = pb_boot_state_write(backup_part);
-
-config_commit_err:
-    if (rc != PB_OK) {
-        LOG_ERR("Could not write boot state");
-    } else {
-        LOG_INFO("Boot state written");
-    }
-
-    return rc;
-}
-
-/*
- * A repair of the backup alone: the state is the primary's, as it was read,
- * with its CRC. The primary is the one good copy and isn't written: the
- * commit would write it first, and power lost in that write leaves it torn
- * beside the backup that was to be repaired (F-404).
- */
-static int pb_boot_state_repair_backup(void)
-{
-    int rc = pb_boot_state_write(backup_part);
-
-    if (rc != PB_OK) {
-        LOG_ERR("Could not write the backup boot state (%i)", rc);
-    } else {
-        LOG_INFO("Backup boot state written");
-    }
-
-    return rc;
-}
 
 int boot_ab_state_init(const struct boot_ab_state_config *state_cfg)
 {
-    int rc;
-    int read_rc = PB_OK;
+    struct pbstate_config state_parts;
     bio_dev_t dev;
-    bool primary_state_ok = false;
-    bool backup_state_ok = false;
 
     cfg = state_cfg;
     handed_out = 0;
     first_slot = NULL;
     mode = BOOT_POLICY_MODE_NORMAL;
 
-    /* Until this init has them: no handle and no state of an init before
-     * it, or of none. In memory nothing is enabled */
-    parts_found = false;
-    state_known = false;
-    pb_boot_state_defaults(&boot_state);
+    /* Until this init has it: no state of an init before it, or of none */
+    (void)pbstate_setup(NULL);
 
     if (cfg == NULL)
         return -PB_ERR_PARAM;
@@ -169,96 +56,10 @@ int boot_ab_state_init(const struct boot_ab_state_config *state_cfg)
 
     bio_clear_set_flags(dev, 0, BIO_FLAG_BOOTABLE);
 
-    primary_part = bio_get_part_by_uu(cfg->primary_state_part_uu);
+    state_parts.primary_part_uu = cfg->primary_state_part_uu;
+    state_parts.backup_part_uu = cfg->backup_state_part_uu;
 
-    if (primary_part < 0) {
-        LOG_ERR("Primary boot state partition not found");
-    }
-
-    backup_part = bio_get_part_by_uu(cfg->backup_state_part_uu);
-
-    if (backup_part < 0) {
-        LOG_ERR("Backup boot state partition not found");
-    }
-
-    /* No read or write with a handle that isn't one */
-    if (primary_part < 0)
-        return primary_part;
-
-    if (backup_part < 0)
-        return backup_part;
-
-    parts_found = true;
-
-    /* A copy that can't be read isn't a corrupt one, and nothing of a failed
-     * read is used (bio.md 3.1) */
-    rc = bio_read(primary_part, 0, sizeof(struct pb_boot_state), &boot_state);
-
-    if (rc != PB_OK) {
-        LOG_ERR("Primary boot state can't be read (%i)", rc);
-        read_rc = rc;
-    } else if (validate(&boot_state) == PB_OK) {
-        primary_state_ok = true;
-    } else {
-        LOG_ERR("Primary boot state data corrupt");
-    }
-
-    rc = bio_read(backup_part, 0, sizeof(struct pb_boot_state), &boot_state_backup);
-
-    if (rc != PB_OK) {
-        LOG_ERR("Backup boot state can't be read (%i)", rc);
-        if (read_rc == PB_OK)
-            read_rc = rc;
-    } else if (validate(&boot_state_backup) == PB_OK) {
-        backup_state_ok = true;
-    } else {
-        LOG_ERR("Backup boot state data corrupt");
-    }
-
-    if (!primary_state_ok && !backup_state_ok && read_rc != PB_OK) {
-        /* The copy that wasn't read may be a good one: nothing is written
-         * over it. In memory nothing is enabled, and the state isn't known */
-        LOG_ERR("No valid state found, and a copy can't be read");
-        pb_boot_state_defaults(&boot_state);
-        return read_rc;
-    }
-
-    /* From here the state in memory is a state that was read, or the
-     * defaults for one that was read and is bad, also when it can't be
-     * written */
-    state_known = true;
-
-    if (!primary_state_ok && !backup_state_ok) {
-        LOG_ERR("No valid state found, installing default");
-        pb_boot_state_defaults(&boot_state);
-        rc = pb_boot_state_commit();
-    } else if (!backup_state_ok && primary_state_ok) {
-        /* The state is the primary's, which stays as it is */
-        LOG_ERR("Backup state corrupt, repairing");
-        rc = pb_boot_state_repair_backup();
-    } else if (backup_state_ok && !primary_state_ok) {
-        LOG_ERR("Primary state corrupt, reparing");
-        memcpy(&boot_state, &boot_state_backup, sizeof(struct pb_boot_state));
-        rc = pb_boot_state_commit();
-    } else if (memcmp(&boot_state, &boot_state_backup, sizeof(struct pb_boot_state)) != 0) {
-        /* Both are valid and they differ: a commit was cut between its two
-         * writes. The primary is written first (boot.md 3.7), so it has the
-         * newer state, and the backup gets it; the primary stays as it is.
-         * A backup that is left behind comes back when the primary goes
-         * bad. The state is the primary's also when that can't be written */
-        LOG_ERR("Backup state differs from the primary, updating");
-        rc = pb_boot_state_repair_backup();
-
-        if (rc != PB_OK) {
-            LOG_ERR("Backup state not updated (%i)", rc);
-            rc = PB_OK;
-        }
-    } else {
-        LOG_INFO("Boot state loaded");
-        rc = PB_OK;
-    }
-
-    return rc;
+    return pbstate_setup(&state_parts);
 }
 
 /*
@@ -281,8 +82,8 @@ static const bool speculative = false;
  */
 static void speculative_enable(uint32_t slot)
 {
-    boot_state.enable = slot;
-    boot_state.remaining_boot_attempts = 0;
+    ab->enable = slot;
+    ab->remaining_boot_attempts = 0;
 }
 
 /*
@@ -306,21 +107,19 @@ static int first_candidate(const unsigned char **part_uu, enum boot_policy_mode 
     uint32_t trial_other_verified = 0;
     bool commit = false;
 
-    LOG_DBG(
-        "A/B boot load state %u %u %u", boot_state.enable, boot_state.verified, boot_state.error);
+    LOG_DBG("A/B boot load state %u %u %u", ab->enable, ab->verified, ab->error);
 
     *how = BOOT_POLICY_MODE_NORMAL;
 
-    if (boot_state.enable & PB_STATE_A_ENABLED) {
-        if (!(boot_state.verified & PB_STATE_A_VERIFIED) &&
-            boot_state.remaining_boot_attempts > 0) {
-            boot_state.remaining_boot_attempts--;
+    if (ab->enable & PB_STATE_A_ENABLED) {
+        if (!(ab->verified & PB_STATE_A_VERIFIED) && ab->remaining_boot_attempts > 0) {
+            ab->remaining_boot_attempts--;
             commit = true; /* Update state data */
             boot_part_uu = cfg->sys_a_uu;
             trial_other_uu = cfg->sys_b_uu;
             trial_other_verified = PB_STATE_B_VERIFIED;
-        } else if (!(boot_state.verified & PB_STATE_A_VERIFIED)) {
-            if (!(boot_state.verified & PB_STATE_B_VERIFIED)) {
+        } else if (!(ab->verified & PB_STATE_A_VERIFIED)) {
+            if (!(ab->verified & PB_STATE_B_VERIFIED)) {
                 if (!speculative) {
                     LOG_ERR("A system out of attempts, B system not verified, failing");
                     return -PB_ERR_NOT_FOUND;
@@ -334,23 +133,22 @@ static int first_candidate(const unsigned char **part_uu, enum boot_policy_mode 
             } else {
                 LOG_ERR("Rollback to B system");
                 commit = true;
-                boot_state.enable = PB_STATE_B_ENABLED;
-                boot_state.error |= PB_STATE_ERROR_A_ROLLBACK;
+                ab->enable = PB_STATE_B_ENABLED;
+                ab->error |= PB_STATE_ERROR_A_ROLLBACK;
                 boot_part_uu = cfg->sys_b_uu;
             }
         } else {
             boot_part_uu = cfg->sys_a_uu;
         }
-    } else if (boot_state.enable & PB_STATE_B_ENABLED) {
-        if (!(boot_state.verified & PB_STATE_B_VERIFIED) &&
-            boot_state.remaining_boot_attempts > 0) {
-            boot_state.remaining_boot_attempts--;
+    } else if (ab->enable & PB_STATE_B_ENABLED) {
+        if (!(ab->verified & PB_STATE_B_VERIFIED) && ab->remaining_boot_attempts > 0) {
+            ab->remaining_boot_attempts--;
             commit = true; /* Update state data */
             boot_part_uu = cfg->sys_b_uu;
             trial_other_uu = cfg->sys_a_uu;
             trial_other_verified = PB_STATE_A_VERIFIED;
-        } else if (!(boot_state.verified & PB_STATE_B_VERIFIED)) {
-            if (!(boot_state.verified & PB_STATE_A_VERIFIED)) {
+        } else if (!(ab->verified & PB_STATE_B_VERIFIED)) {
+            if (!(ab->verified & PB_STATE_A_VERIFIED)) {
                 if (!speculative) {
                     LOG_ERR("B system out of attempts, A system not verified, failing");
                     return -PB_ERR_NOT_FOUND;
@@ -364,8 +162,8 @@ static int first_candidate(const unsigned char **part_uu, enum boot_policy_mode 
             } else {
                 LOG_ERR("Rollback to A system");
                 commit = true;
-                boot_state.enable = PB_STATE_A_ENABLED;
-                boot_state.error |= PB_STATE_ERROR_B_ROLLBACK;
+                ab->enable = PB_STATE_A_ENABLED;
+                ab->error |= PB_STATE_ERROR_B_ROLLBACK;
                 boot_part_uu = cfg->sys_a_uu;
             }
         } else {
@@ -383,14 +181,14 @@ static int first_candidate(const unsigned char **part_uu, enum boot_policy_mode 
     }
 
     if (commit) {
-        rc = pb_boot_state_commit();
+        rc = pbstate_commit();
 
-        if (rc != PB_OK && (boot_state.verified & trial_other_verified)) {
+        if (rc != PB_OK && (ab->verified & trial_other_verified)) {
             /* The trial isn't started, so no attempt of it is spent */
             LOG_ERR("Boot state not written (%i): no trial, system %s for this boot",
                     rc,
                     boot_ab_part_uu_to_name((unsigned char *)trial_other_uu));
-            boot_state.remaining_boot_attempts++;
+            ab->remaining_boot_attempts++;
             boot_part_uu = trial_other_uu;
             *how = BOOT_POLICY_MODE_FALLBACK;
         } else if (rc != PB_OK) {
@@ -429,7 +227,7 @@ static int fallback_candidate(const unsigned char **part_uu, enum boot_policy_mo
         return -PB_ERR_NOT_FOUND;
     }
 
-    if (boot_state.verified & other_verified)
+    if (ab->verified & other_verified)
         *how = BOOT_POLICY_MODE_FALLBACK;
     else if (speculative)
         *how = BOOT_POLICY_MODE_SPECULATIVE;
@@ -446,9 +244,12 @@ static int policy_ab_next(uuid_t part_uu)
     enum boot_policy_mode how = BOOT_POLICY_MODE_NORMAL;
     int rc;
 
-    /* Not set up, or a state that couldn't be read: no candidate from what
-     * memory holds, and no write of it */
-    if (cfg == NULL || !state_known)
+    /* Not set up, a state that couldn't be read, or one whose area is
+     * another policy's: no candidate from what memory holds, and no write
+     * of it */
+    ab = (cfg != NULL) ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
+
+    if (ab == NULL)
         return -PB_ERR_STATE;
 
     switch (handed_out) {
@@ -499,47 +300,50 @@ static enum boot_policy_mode policy_ab_mode(void)
 
 int boot_ab_state_set_boot_partition(uuid_t part_uu)
 {
-    int rc;
+    uint32_t enable;
 
     /* Without the state partitions there is nothing to write to */
-    if (cfg == NULL || !parts_found)
+    if (cfg == NULL || !pbstate_writable())
         return -PB_ERR_STATE;
 
     if (uuid_compare(part_uu, cfg->sys_a_uu) == 0) {
-        boot_state.enable = PB_STATE_A_ENABLED;
-        boot_state.verified = PB_STATE_A_VERIFIED;
-        boot_state.error = 0;
+        enable = PB_STATE_A_ENABLED;
     } else if (uuid_compare(part_uu, cfg->sys_b_uu) == 0) {
-        boot_state.enable = PB_STATE_B_ENABLED;
-        boot_state.verified = PB_STATE_B_VERIFIED;
-        boot_state.error = 0;
+        enable = PB_STATE_B_ENABLED;
     } else if (uuid_is_null(part_uu)) {
-        boot_state.enable = 0;
-        boot_state.verified = 0;
-        boot_state.error = 0;
+        enable = 0;
     } else {
         /* Not a slot: nothing changes (boot.md 3.4) */
         return -PB_ERR_PART_NOT_BOOTABLE;
     }
 
-    rc = pb_boot_state_commit();
+    /* The host's repair of a state that couldn't be read (board.md 2.1),
+     * and of one that another policy left: A/B's area as it is, or a fresh
+     * one */
+    ab = pbstate_policy_install(PB_STATE_POLICY_AB);
 
-    /* The host's repair of a state that couldn't be read (board.md 2.1):
-     * what was written is the state from here */
-    if (rc == PB_OK)
-        state_known = true;
+    if (ab == NULL)
+        return -PB_ERR_STATE;
 
-    return rc;
+    /* The slot's enable and verified bits are the same bit */
+    ab->enable = enable;
+    ab->verified = enable;
+    ab->error = 0;
+
+    return pbstate_commit();
 }
 
 void boot_ab_state_get_boot_partition(uuid_t part_uu)
 {
-    if (cfg == NULL) {
+    /* A state that isn't known, or isn't A/B's, has nothing enabled */
+    ab = (cfg != NULL) ? pbstate_policy_area(PB_STATE_POLICY_AB) : NULL;
+
+    if (ab == NULL) {
         uuid_clear(part_uu);
         return;
     }
 
-    switch (boot_state.enable) {
+    switch (ab->enable) {
     case PB_STATE_A_ENABLED:
         uuid_copy(part_uu, cfg->sys_a_uu);
         break;
@@ -567,22 +371,12 @@ const char *boot_ab_part_uu_to_name(uuid_t part_uu)
 
 int boot_ab_state_read_board_reg(unsigned int index, uint32_t *value)
 {
-    if (index > (PB_STATE_NO_OF_BOARD_REGS - 1))
-        return -PB_ERR_PARAM;
-    (*value) = boot_state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1];
-    return 0;
+    return pbstate_read_board_reg(index, value);
 }
 
 int boot_ab_state_write_board_reg(unsigned int index, uint32_t value)
 {
-    if (index > (PB_STATE_NO_OF_BOARD_REGS - 1))
-        return -PB_ERR_PARAM;
-    /* Not set up, or a state that couldn't be read: the register isn't
-     * written with the rest of what memory holds over the copy on the disk */
-    if (cfg == NULL || !state_known)
-        return -PB_ERR_STATE;
-    boot_state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1] = value;
-    return pb_boot_state_commit();
+    return pbstate_write_board_reg(index, value);
 }
 
 static int policy_ab_init(const struct boot_policy *policy)
