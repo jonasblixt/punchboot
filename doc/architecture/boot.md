@@ -324,7 +324,8 @@ on a board's own policy's.
 - An area that holds another policy's data is a state the policy doesn't have: `next` answers
   `-PB_ERR_STATE`, and `boot activate` installs a fresh area for the policy.
 - The OS's side takes nothing: `pbstate` refuses a policy's operations on another policy's
-  state.
+  state, `-ENOTSUP` from the library and exit code 95 from the tool, and writes nothing. The
+  board's registers it reads and writes whatever the policy.
 
 A/B's area (`struct pb_ab_state`) is four words: the enabled slot, the verified slots, the
 enabled slot's remaining attempts, and the rollback error bits (3.5).

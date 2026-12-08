@@ -18,6 +18,15 @@ extern "C" {
 #endif
 typedef int (*pbstate_printfunc_t)(const char *fmt, ...);
 
+/*
+ * pb's state is one block in two copies, a primary and a backup. It holds
+ * what the board's boot policy keeps, and the board's registers. The systems
+ * and their trial below are the A/B policy's: on a state that another policy
+ * keeps (the block names its policy, and every state of pb 2.x is A/B's)
+ * these functions return -ENOTSUP and change nothing. The board registers
+ * are read and written whatever the policy.
+ */
+
 typedef enum pbstate_system {
     PBSTATE_SYSTEM_NONE = 0,
     PBSTATE_SYSTEM_A = 1,

@@ -17,6 +17,7 @@ import re
 import shutil
 import struct
 import subprocess
+import zlib
 from typing import TYPE_CHECKING
 
 import pytest
@@ -36,6 +37,11 @@ def _state(device: Device) -> tuple[int, int, int, int]:
     raw = device.read_blocks(PRIMARY_STATE_LBA)
     enable, verified, attempts, error = struct.unpack_from("<4I", raw, 4)
     return enable, verified, attempts, error
+
+
+def _pb_crc32(data: bytes) -> int:
+    """Pb's crc32(): zlib's table, from zero and without the inversions."""
+    return zlib.crc32(data, 0xFFFFFFFF) ^ 0xFFFFFFFF
 
 
 def _copies(device: Device) -> tuple[bytes, bytes]:
@@ -234,6 +240,36 @@ def test_info_fails_without_printing_a_state_it_could_not_read(device: Device) -
     assert "Error: operation failed (-5)" in result.stdout
 
 
+def test_another_policy_s_state_is_refused(device: Device) -> None:
+    # boot.md 3.7 (D-110): the state's area belongs to the policy whose id
+    # the block has, zero for A/B. The tool's commands are A/B's: on another
+    # policy's state they fail and write nothing. The board's registers are
+    # the board's whatever the policy
+    device.pbstate("-s", "a")
+    device.pbstate("-w", "0", "5")
+
+    block = bytearray(device.read_blocks(PRIMARY_STATE_LBA))
+    struct.pack_into("<I", block, 260, 7)
+    struct.pack_into("<I", block, 508, 0)
+    struct.pack_into("<I", block, 508, _pb_crc32(bytes(block)))
+    device.write_blocks(PRIMARY_STATE_LBA, bytes(block))
+    device.write_blocks(BACKUP_STATE_LBA, bytes(block))
+
+    for args in (("-i",), ("-s", "b"), ("-s", "none"), ("-v", "a")):
+        result = device.pbstate_run(*args)
+        assert result.returncode == errno.ENOTSUP, args
+        assert "The state is another boot policy's (0x00000007)" in result.stdout
+        assert "System A" not in result.stdout
+    assert _copies(device) == (bytes(block), bytes(block))
+
+    device.pbstate("-w", "1", "9")
+    primary, backup = _copies(device)
+    assert primary == backup
+    assert struct.unpack_from("<I", primary, 260)[0] == 7
+    assert struct.unpack_from("<4I", primary, 492) == (0, 0, 9, 5)
+    assert _state(device) == (STATE_A, STATE_A, 0, 0)
+
+
 def test_the_library_keeps_its_crc32_next_to_zlib(device: Device) -> None:
     # zlib's crc32() has the library's name for its own and other results.
     # The library exported its own: with zlib loaded first it got zlib's, and
@@ -260,6 +296,9 @@ def test_the_library_exports_its_header() -> None:
     for function in functions:
         assert hasattr(lib, function), function
     assert not hasattr(lib, "crc32")
+    # Nor the core it shares with pb, or A/B's operations over it
+    assert not hasattr(lib, "pbstate_core_load")
+    assert not hasattr(lib, "pbstate_ab_switch")
 
 
 def test_the_build_s_default_partitions(device: Device, tmp_path: pathlib.Path) -> None:

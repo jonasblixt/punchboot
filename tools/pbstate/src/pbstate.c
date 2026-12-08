@@ -1,4 +1,3 @@
-
 /**
  * Punch BOOT
  *
@@ -6,12 +5,16 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
+ * libpbstate: the OS's side of pb's state (boot.md 3.7). The block, its two
+ * copies and the policy's area are the core's (boot/pbstate_core.h), which
+ * pb has too; A/B's operations are pbstate_ab.c's. What is here is the
+ * storage: two files, a lock on the primary, and errno.
  */
 
 #include <boot/pb_state_blob.h>
+#include <boot/pbstate_core.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <pb/crc.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -19,10 +22,20 @@
 #include <unistd.h>
 
 #include "pbstate.h"
+#include "pbstate_ab.h"
+
+/* pbstate_ab.h's systems are the header's */
+typedef char system_none_is_0[(PBSTATE_SYSTEM_NONE == PBSTATE_AB_SYSTEM_NONE) ? 1 : -1];
+typedef char system_a_is_1[(PBSTATE_SYSTEM_A == PBSTATE_AB_SYSTEM_A) ? 1 : -1];
+typedef char system_b_is_2[(PBSTATE_SYSTEM_B == PBSTATE_AB_SYSTEM_B) ? 1 : -1];
 
 static struct pb_boot_state state;
 static const char *primary_device;
 static const char *backup_device;
+
+/* The primary, open and locked, from a load to its save */
+static int primary_fd = -1;
+static bool primary_wr;
 
 static pbstate_printfunc_t printfunc;
 
@@ -30,37 +43,11 @@ static pbstate_printfunc_t printfunc;
     if (printfunc)    \
     printfunc(fmt, ##__VA_ARGS__)
 
-static int verify_state(void)
-{
-    uint32_t crc = state.crc;
-    int err = 0;
-
-    state.crc = 0;
-
-    if (state.magic != PB_STATE_MAGIC) {
-        LOG("Error: Incorrect magic\n");
-        err = -EIO;
-        goto config_err_out;
-    }
-
-    if (crc != crc32(0, (uint8_t *)&state, sizeof(struct pb_boot_state))) {
-        LOG("Error: CRC failed\n");
-        err = -EIO;
-        goto config_err_out;
-    }
-
-    /* TODO: Perform additional checks ? */
-
-config_err_out:
-
-    return err;
-}
-
-static int write_state(int fd)
+static int write_block(int fd, const struct pb_boot_state *block)
 {
     size_t write_sz = 0;
-    const char *buffer = (const char *)&state;
-    size_t buffer_len = sizeof(state);
+    const char *buffer = (const char *)block;
+    size_t buffer_len = sizeof(*block);
 
     do {
         ssize_t write_now = write(fd, buffer + write_sz, buffer_len - write_sz);
@@ -73,11 +60,11 @@ static int write_state(int fd)
     return 0;
 }
 
-static int read_state(int fd)
+static int read_block(int fd, struct pb_boot_state *block)
 {
     size_t read_sz = 0;
-    char *buffer = (char *)&state;
-    size_t buffer_len = sizeof(state);
+    char *buffer = (char *)block;
+    size_t buffer_len = sizeof(*block);
 
     do {
         ssize_t read_now = read(fd, buffer + read_sz, buffer_len - read_sz);
@@ -92,10 +79,84 @@ static int read_state(int fd)
     return 0;
 }
 
+/* The core's storage. An error is a negative errno, which the core hands
+ * back as it is */
+static int read_copy(void *ctx, unsigned int copy, struct pb_boot_state *block)
+{
+    int backup_fd;
+    int rc;
+    (void)ctx;
+
+    if (copy == PBSTATE_COPY_PRIMARY)
+        return read_block(primary_fd, block);
+
+    backup_fd = open(backup_device, primary_wr ? O_RDWR : O_RDONLY);
+
+    if (backup_fd == -1)
+        return -errno;
+
+    rc = read_block(backup_fd, block);
+    close(backup_fd);
+    return rc;
+}
+
+static int write_copy(void *ctx, unsigned int copy, const struct pb_boot_state *block)
+{
+    int backup_fd;
+    int rc;
+    (void)ctx;
+
+    if (copy == PBSTATE_COPY_PRIMARY) {
+        if (lseek(primary_fd, 0, SEEK_SET) == (off_t)-1)
+            return -errno;
+
+        rc = write_block(primary_fd, block);
+
+        if (rc != 0) {
+            LOG("Could not write primary config data (%i)\n", rc);
+        }
+
+        return rc;
+    }
+
+    backup_fd = open(backup_device, O_WRONLY | O_DSYNC);
+
+    if (backup_fd == -1) {
+        rc = -errno;
+        LOG("Error: Could not open '%s' (%i)\n", backup_device, rc);
+        return rc;
+    }
+
+    /* Synchronize backup partition with primary partition */
+    rc = write_block(backup_fd, block);
+
+    if (rc != 0) {
+        LOG("Could not write backup config data (%i)\n", rc);
+    }
+
+    close(backup_fd);
+    return rc;
+}
+
+static const struct pbstate_io io = {
+    .read = read_copy,
+    .write = write_copy,
+};
+
+static void log_check(enum pbstate_check check)
+{
+    if (check == PBSTATE_CHECK_MAGIC) {
+        LOG("Error: Incorrect magic\n");
+    } else if (check == PBSTATE_CHECK_CRC) {
+        LOG("Error: CRC failed\n");
+    }
+}
+
 static int open_and_load_state(bool wr)
 {
+    struct pbstate_report report;
     int rc;
-    int fd, backup_fd;
+    int fd;
 
     fd = open(primary_device, wr ? (O_RDWR | O_DSYNC) : O_RDONLY);
 
@@ -114,100 +175,84 @@ static int open_and_load_state(bool wr)
         goto err_close_out;
     }
 
-    rc = read_state(fd);
+    primary_fd = fd;
+    primary_wr = wr;
 
-    if (rc == 0)
-        rc = verify_state();
+    // The primary, and when it can't be read or is corrupt the backup, as
+    // pb does (F-405). A primary that is okay is all that is read: a write
+    // replaces the backup anyway.
+    rc = pbstate_core_load(&io, &state, &report);
 
-    // If the primary state is okay, we just return the fd and won't check
-    // the backup state since it will be overwritten anyway.
+    if (report.primary_rc == 0)
+        log_check(report.primary_check);
+
+    if (report.backup_read && report.backup_rc == 0)
+        log_check(report.backup_check);
+
     if (rc == 0)
         return fd;
 
-    // If the primary state can't be read or is corrupt we should try to
-    // load the backup, as pb does (F-405).
-    backup_fd = open(backup_device, wr ? O_RDWR : O_RDONLY);
+    /* No good copy */
+    if (rc > 0)
+        rc = -EIO;
 
-    if (backup_fd == -1) {
-        rc = -errno;
-        goto err_close_and_release_out;
-    }
-
-    rc = read_state(backup_fd);
-
-    if (rc != 0) {
-        goto err_close_backup_out;
-    }
-
-    rc = verify_state();
-
-    if (rc != 0) {
-        goto err_close_backup_out;
-    }
-
-    close(backup_fd);
-    return fd;
-err_close_backup_out:
-    close(backup_fd);
-err_close_and_release_out:
     flock(fd, LOCK_UN);
 err_close_out:
     close(fd);
+    primary_fd = -1;
     return rc;
 }
 
 static int close_and_save_state(int fd, bool wr)
 {
     int rc = 0;
-    int backup_fd;
-    uint32_t crc;
 
-    if (!wr) {
-        goto err_close_and_release_out;
-    }
+    /* The CRC, the primary, then the backup */
+    if (wr)
+        rc = pbstate_core_commit(&io, &state);
 
-    if (lseek(fd, 0, SEEK_SET) == (off_t)-1) {
-        rc = -errno;
-        goto err_close_and_release_out;
-    }
-
-    state.crc = 0;
-    crc = crc32(0, (const uint8_t *)&state, sizeof(struct pb_boot_state));
-    state.crc = crc;
-
-    rc = write_state(fd);
-
-    if (rc != 0) {
-        LOG("Could not write primary config data (%i)\n", rc);
-        goto err_close_and_release_out;
-    }
-
-    backup_fd = open(backup_device, O_WRONLY | O_DSYNC);
-
-    if (backup_fd == -1) {
-        rc = -errno;
-        LOG("Error: Could not open '%s' (%i)\n", backup_device, rc);
-        goto err_close_and_release_out;
-    }
-
-    /* Synchronize backup partition with primary partition */
-    rc = write_state(backup_fd);
-
-    if (rc != 0) {
-        LOG("Could not write backup config data (%i)\n", rc);
-        goto err_close_backup_out;
-    }
-
-err_close_backup_out:
-    close(backup_fd);
-err_close_and_release_out:
     flock(fd, LOCK_UN);
     close(fd);
+    primary_fd = -1;
     /* Ensure that data is written to disk. A read wrote nothing: it doesn't
      * flush every file system on the device */
     if (wr)
         sync();
     return rc;
+}
+
+/*
+ * Opens the state for one of A/B's operations. The area is A/B's when the
+ * state's policy is (boot.md 3.7): another policy's state is refused,
+ * -ENOTSUP, and nothing of it is taken or changed.
+ */
+static int open_ab(bool wr, struct pb_ab_state **ab)
+{
+    int fd = open_and_load_state(wr);
+
+    if (fd < 0)
+        return fd;
+
+    *ab = pbstate_core_policy_area(&state, PB_STATE_POLICY_AB);
+
+    if (*ab == NULL) {
+        LOG("Error: The state is another boot policy's (0x%08x)\n", (unsigned int)state.policy);
+        close_and_save_state(fd, false);
+        return -ENOTSUP;
+    }
+
+    return fd;
+}
+
+/* A/B's operation is done: saves when it changed the area, and its error
+ * is the library's */
+static int close_ab(int fd, int ab_rc)
+{
+    if (ab_rc == 0)
+        return close_and_save_state(fd, true);
+
+    close_and_save_state(fd, false);
+    return (ab_rc == PBSTATE_AB_ERR_VERIFIED) ? -EPERM : -EINVAL;
 }
 
 int pbstate_init(const char *p_device, const char *b_device, pbstate_printfunc_t _printfunc)
@@ -221,25 +266,14 @@ int pbstate_init(const char *p_device, const char *b_device, pbstate_printfunc_t
 
 int pbstate_is_system_active(pbstate_system_t system)
 {
-    int result = 0;
-    int fd = open_and_load_state(false);
+    struct pb_ab_state *ab;
+    int result;
+    int fd = open_ab(false, &ab);
 
     if (fd < 0)
         return fd;
 
-    switch (system) {
-    case PBSTATE_SYSTEM_A:
-        result = !!(state.enable & PB_STATE_A_ENABLED);
-        break;
-    case PBSTATE_SYSTEM_B:
-        result = !!(state.enable & PB_STATE_B_ENABLED);
-        break;
-    case PBSTATE_SYSTEM_NONE:
-        result = !!(state.enable);
-        break;
-    default:
-        break;
-    }
+    result = pbstate_ab_is_active(ab, system);
 
     close_and_save_state(fd, false);
     return result;
@@ -247,42 +281,32 @@ int pbstate_is_system_active(pbstate_system_t system)
 
 int pbstate_is_system_verified(pbstate_system_t system)
 {
-    int result = 0;
-    int fd = open_and_load_state(false);
+    struct pb_ab_state *ab;
+    int result;
+    int fd = open_ab(false, &ab);
 
     if (fd < 0)
         return fd;
 
-    switch (system) {
-    case PBSTATE_SYSTEM_A:
-        result = !!(state.verified & PB_STATE_A_VERIFIED);
-        break;
-    case PBSTATE_SYSTEM_B:
-        result = !!(state.verified & PB_STATE_B_VERIFIED);
-        break;
-    case PBSTATE_SYSTEM_NONE:
-        /* No system has no verified state: a wrong question (F-180) */
-        result = -EINVAL;
-        break;
-    default:
-        break;
-    }
+    result = pbstate_ab_is_verified(ab, system);
 
     close_and_save_state(fd, false);
-    return result;
+    return (result < 0) ? -EINVAL : result;
 }
 
 int pbstate_get_remaining_boot_attempts(unsigned int *boot_attempts)
 {
+    struct pb_ab_state *ab;
+
     if (boot_attempts == NULL)
         return -EINVAL;
 
-    int fd = open_and_load_state(false);
+    int fd = open_ab(false, &ab);
 
     if (fd < 0)
         return fd;
 
-    (*boot_attempts) = state.remaining_boot_attempts;
+    (*boot_attempts) = ab->remaining_boot_attempts;
 
     close_and_save_state(fd, false);
     return 0;
@@ -290,46 +314,24 @@ int pbstate_get_remaining_boot_attempts(unsigned int *boot_attempts)
 
 int pbstate_force_rollback(void)
 {
-    int rc;
-    int fd = open_and_load_state(true);
+    struct pb_ab_state *ab;
+    int fd = open_ab(true, &ab);
 
     if (fd < 0)
         return fd;
 
-    /* Rolling back a verified system is not allowed */
-    if ((state.enable & PB_STATE_A_ENABLED) && (state.verified & PB_STATE_A_VERIFIED)) {
-        rc = -EPERM;
-        goto err_close_release_no_save_out;
-    }
-
-    if ((state.enable & PB_STATE_B_ENABLED) && (state.verified & PB_STATE_B_VERIFIED)) {
-        rc = -EPERM;
-        goto err_close_release_no_save_out;
-    }
-
-    state.remaining_boot_attempts = 0;
-
-    rc = close_and_save_state(fd, true);
-
-    if (rc < 0)
-        return rc;
-
-    return 0;
-
-err_close_release_no_save_out:
-    close_and_save_state(fd, false);
-
-    return rc;
+    return close_ab(fd, pbstate_ab_force_rollback(ab));
 }
 
 int pbstate_get_errors(uint32_t *error)
 {
-    int fd = open_and_load_state(false);
+    struct pb_ab_state *ab;
+    int fd = open_ab(false, &ab);
 
     if (fd < 0)
         return fd;
 
-    (*error) = state.error;
+    (*error) = ab->error;
 
     close_and_save_state(fd, false);
     return 0;
@@ -337,138 +339,51 @@ int pbstate_get_errors(uint32_t *error)
 
 int pbstate_clear_error(uint32_t mask)
 {
-    int fd = open_and_load_state(true);
+    struct pb_ab_state *ab;
+    int fd = open_ab(true, &ab);
 
     if (fd < 0)
         return fd;
 
-    state.error &= ~mask;
+    ab->error &= ~mask;
 
     return close_and_save_state(fd, true);
 }
 
 int pbstate_switch_system(pbstate_system_t system, uint32_t boot_attempts)
 {
-    int rc;
-    int fd = open_and_load_state(true);
+    struct pb_ab_state *ab;
+    int fd = open_ab(true, &ab);
 
     if (fd < 0)
         return fd;
 
-    switch (system) {
-    case PBSTATE_SYSTEM_A:
-        state.enable = PB_STATE_A_ENABLED;
-
-        if (boot_attempts > 0) {
-            state.remaining_boot_attempts = boot_attempts;
-            state.verified &= ~PB_STATE_A_VERIFIED;
-            state.error = 0;
-        } else {
-            state.verified |= PB_STATE_A_VERIFIED;
-            state.remaining_boot_attempts = 0;
-            state.error = 0;
-        }
-        break;
-    case PBSTATE_SYSTEM_B:
-        state.enable = PB_STATE_B_ENABLED;
-
-        if (boot_attempts > 0) {
-            state.remaining_boot_attempts = boot_attempts;
-            state.verified &= ~PB_STATE_B_VERIFIED;
-            state.error = 0;
-        } else {
-            state.verified |= PB_STATE_B_VERIFIED;
-            state.remaining_boot_attempts = 0;
-            state.error = 0;
-        }
-        break;
-    case PBSTATE_SYSTEM_NONE:
-        state.enable = 0;
-        state.remaining_boot_attempts = 0;
-        break;
-    default:
-        rc = -EINVAL;
-        goto err_close_release_no_save_out;
-        break;
-    }
-
-    return close_and_save_state(fd, true);
-
-err_close_release_no_save_out:
-    close_and_save_state(fd, false);
-    return rc;
+    return close_ab(fd, pbstate_ab_switch(ab, system, boot_attempts));
 }
 
 int pbstate_invalidate_system(pbstate_system_t system)
 {
-    int rc;
-    int fd = open_and_load_state(true);
+    struct pb_ab_state *ab;
+    int fd = open_ab(true, &ab);
 
     if (fd < 0)
         return fd;
 
-    switch (system) {
-    case PBSTATE_SYSTEM_A:
-        state.enable &= ~PB_STATE_A_ENABLED;
-        state.verified &= ~PB_STATE_A_VERIFIED;
-        break;
-    case PBSTATE_SYSTEM_B:
-        state.enable &= ~PB_STATE_B_ENABLED;
-        state.verified &= ~PB_STATE_B_VERIFIED;
-        break;
-    default:
-        rc = -EINVAL;
-        goto err_close_release_no_save_out;
-        break;
-    }
-
-    return close_and_save_state(fd, true);
-
-err_close_release_no_save_out:
-    close_and_save_state(fd, false);
-
-    return rc;
+    return close_ab(fd, pbstate_ab_invalidate(ab, system));
 }
 
 int pbstate_set_system_verified(pbstate_system_t system)
 {
-    int rc;
-    int fd = open_and_load_state(true);
+    struct pb_ab_state *ab;
+    int fd = open_ab(true, &ab);
 
     if (fd < 0)
         return fd;
 
-    /* The attempts are the enabled slot's trial: confirming it ends the
-     * trial. Confirming the other slot, the one a fallback boot runs, leaves
-     * the trial to go on until its attempts run out (boot.md 3.5, rules 1
-     * to 3) */
-    switch (system) {
-    case PBSTATE_SYSTEM_A:
-        state.verified |= PB_STATE_A_VERIFIED;
-        if (state.enable & PB_STATE_A_ENABLED)
-            state.remaining_boot_attempts = 0;
-        break;
-    case PBSTATE_SYSTEM_B:
-        state.verified |= PB_STATE_B_VERIFIED;
-        if (state.enable & PB_STATE_B_ENABLED)
-            state.remaining_boot_attempts = 0;
-        break;
-    case PBSTATE_SYSTEM_NONE:
-        break;
-    default:
-        rc = -EINVAL;
-        goto err_close_release_no_save_out;
-        break;
-    }
-
-    return close_and_save_state(fd, true);
-
-err_close_release_no_save_out:
-    close_and_save_state(fd, false);
-
-    return rc;
+    return close_ab(fd, pbstate_ab_set_verified(ab, system));
 }
 
+/* The board's registers are the board's whatever the policy (board.md 6) */
 int pbstate_read_board_reg(unsigned int index, uint32_t *value)
 {
     if (index > (PB_STATE_NO_OF_BOARD_REGS - 1))
@@ -479,7 +394,7 @@ int pbstate_read_board_reg(unsigned int index, uint32_t *value)
     if (fd < 0)
         return fd;
 
-    *value = state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1];
+    (void)pbstate_core_read_board_reg(&state, index, value);
 
     close_and_save_state(fd, false);
 
@@ -496,13 +411,15 @@ int pbstate_write_board_reg(unsigned int index, uint32_t value)
     if (fd < 0)
         return fd;
 
-    state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1] = value;
+    (void)pbstate_core_write_board_reg(&state, index, value);
 
     return close_and_save_state(fd, true);
 }
 
 int pbstate_clear_set_board_reg(unsigned int index, uint32_t clear, uint32_t set)
 {
+    uint32_t value = 0;
+
     if (index > (PB_STATE_NO_OF_BOARD_REGS - 1))
         return -EINVAL;
 
@@ -511,8 +428,8 @@ int pbstate_clear_set_board_reg(unsigned int index, uint32_t clear, uint32_t set
     if (fd < 0)
         return fd;
 
-    state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1] &= ~clear;
-    state.board_regs[PB_STATE_NO_OF_BOARD_REGS - index - 1] |= set;
+    (void)pbstate_core_read_board_reg(&state, index, &value);
+    (void)pbstate_core_write_board_reg(&state, index, (value & ~clear) | set);
 
     return close_and_save_state(fd, true);
 }

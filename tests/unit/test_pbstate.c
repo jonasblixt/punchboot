@@ -243,6 +243,150 @@ static void test_no_copy_can_be_read(void **state)
     assert_int_equal(st.st_size, 7);
 }
 
+/*
+ * boot.md 3.7 (D-110): the state's area is another policy's. A/B's
+ * operations are refused, -ENOTSUP, and nothing of the state is taken or
+ * written. The board's registers are the board's whatever the policy, and
+ * their write keeps the policy's area and its id.
+ */
+static void test_another_policys_state_is_refused(void **state)
+{
+    struct pb_boot_state s, after;
+    unsigned int attempts = 77;
+    uint32_t value = 0;
+    (void)state;
+
+    memset(&s, 0, sizeof(s));
+    s.magic = PB_STATE_MAGIC;
+    s.policy = PB_STATE_POLICY_BOARD + 1;
+    s.enable = PB_STATE_A_ENABLED; /* The other policy's own use of the word */
+    s.verified = PB_STATE_A_VERIFIED;
+    s.policy_rz[sizeof(s.policy_rz) - 1] = 0x5a;
+    s.rz[0] = 0xa5;
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0x11223344;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    write_file(primary, &s);
+    write_file(backup, &s);
+    syncs = 0;
+
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_A), -ENOTSUP);
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_NONE), -ENOTSUP);
+    assert_int_equal(pbstate_is_system_verified(PBSTATE_SYSTEM_A), -ENOTSUP);
+    assert_int_equal(pbstate_get_remaining_boot_attempts(&attempts), -ENOTSUP);
+    assert_int_equal(attempts, 77);
+    assert_int_equal(pbstate_get_errors(&value), -ENOTSUP);
+    assert_int_equal(pbstate_clear_error(0xffffffff), -ENOTSUP);
+    assert_int_equal(pbstate_force_rollback(), -ENOTSUP);
+    assert_int_equal(pbstate_switch_system(PBSTATE_SYSTEM_B, 3), -ENOTSUP);
+    assert_int_equal(pbstate_switch_system(PBSTATE_SYSTEM_NONE, 0), -ENOTSUP);
+    assert_int_equal(pbstate_invalidate_system(PBSTATE_SYSTEM_A), -ENOTSUP);
+    assert_int_equal(pbstate_set_system_verified(PBSTATE_SYSTEM_A), -ENOTSUP);
+
+    assert_int_equal(syncs, 0);
+    read_file(primary, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+    read_file(backup, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+
+    assert_int_equal(pbstate_read_board_reg(0, &value), 0);
+    assert_int_equal(value, 0x11223344);
+    assert_int_equal(pbstate_write_board_reg(1, 0x55667788), 0);
+    assert_int_equal(pbstate_clear_set_board_reg(0, 0xff, 0x01), 0);
+
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0x11223301;
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 2] = 0x55667788;
+    s.crc = 0;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    read_file(primary, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+    read_file(backup, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+}
+
+/* The bytes of the block that aren't A/B's four words or the register
+ * written are kept by every write: the rest of the policy's area, the
+ * reserved bytes and the other registers */
+static void test_a_write_keeps_the_rest_of_the_block(void **state)
+{
+    struct pb_boot_state s, after;
+    (void)state;
+
+    memset(&s, 0, sizeof(s));
+    s.magic = PB_STATE_MAGIC;
+    s.enable = PB_STATE_A_ENABLED;
+    s.remaining_boot_attempts = 2;
+    memset(s.policy_rz, 0x3c, sizeof(s.policy_rz));
+    memset(s.rz, 0xc3, sizeof(s.rz));
+    s.board_regs[0] = 0xdeadbeef;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    write_file(primary, &s);
+    write_file(backup, &s);
+
+    assert_int_equal(pbstate_set_system_verified(PBSTATE_SYSTEM_A), 0);
+    assert_int_equal(pbstate_write_board_reg(0, 0x1), 0);
+
+    s.verified = PB_STATE_A_VERIFIED;
+    s.remaining_boot_attempts = 0;
+    s.board_regs[PB_STATE_NO_OF_BOARD_REGS - 1] = 0x1;
+    s.crc = 0;
+    s.crc = crc32(0, (const uint8_t *)&s, sizeof(s));
+    read_file(primary, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+    read_file(backup, &after);
+    assert_memory_equal(&after, &s, sizeof(s));
+}
+
+/* The operations with every system, and with what isn't one: the answers
+ * and the errors of the library before it had a core (2.x's too) */
+static void test_the_operations_and_their_errors(void **state)
+{
+    pbstate_system_t bad = (pbstate_system_t)7;
+    (void)state;
+
+    write_state(PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0x3);
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_A), 1);
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_B), 0);
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_NONE), 1);
+    assert_int_equal(pbstate_is_system_active(bad), 0);
+    assert_int_equal(pbstate_is_system_verified(PBSTATE_SYSTEM_B), 0);
+    assert_int_equal(pbstate_is_system_verified(bad), 0);
+
+    /* A verified system isn't rolled back */
+    assert_int_equal(pbstate_force_rollback(), -EPERM);
+    assert_state(PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0x3);
+
+    assert_int_equal(pbstate_clear_error(0x1), 0);
+    assert_state(PB_STATE_A_ENABLED, PB_STATE_A_VERIFIED, 0, 0x2);
+
+    /* A trial of B: not verified, the attempts, and the errors cleared */
+    assert_int_equal(pbstate_switch_system(PBSTATE_SYSTEM_B, 3), 0);
+    assert_state(PB_STATE_B_ENABLED, PB_STATE_A_VERIFIED, 3, 0);
+    assert_int_equal(pbstate_force_rollback(), 0);
+    assert_state(PB_STATE_B_ENABLED, PB_STATE_A_VERIFIED, 0, 0);
+
+    /* Without attempts the system is verified at once */
+    assert_int_equal(pbstate_switch_system(PBSTATE_SYSTEM_B, 0), 0);
+    assert_state(PB_STATE_B_ENABLED, PB_STATE_A_VERIFIED | PB_STATE_B_VERIFIED, 0, 0);
+
+    assert_int_equal(pbstate_invalidate_system(PBSTATE_SYSTEM_A), 0);
+    assert_state(PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
+    assert_int_equal(pbstate_invalidate_system(PBSTATE_SYSTEM_NONE), -EINVAL);
+    assert_int_equal(pbstate_invalidate_system(bad), -EINVAL);
+
+    assert_int_equal(pbstate_switch_system(bad, 1), -EINVAL);
+    assert_int_equal(pbstate_set_system_verified(bad), -EINVAL);
+    assert_int_equal(pbstate_set_system_verified(PBSTATE_SYSTEM_NONE), 0);
+    assert_state(PB_STATE_B_ENABLED, PB_STATE_B_VERIFIED, 0, 0);
+
+    assert_int_equal(pbstate_switch_system(PBSTATE_SYSTEM_NONE, 0), 0);
+    assert_state(0, PB_STATE_B_VERIFIED, 0, 0);
+    assert_int_equal(pbstate_is_system_active(PBSTATE_SYSTEM_NONE), 0);
+
+    assert_int_equal(pbstate_read_board_reg(PB_STATE_NO_OF_BOARD_REGS, NULL), -EINVAL);
+    assert_int_equal(pbstate_write_board_reg(PB_STATE_NO_OF_BOARD_REGS, 1), -EINVAL);
+    assert_int_equal(pbstate_clear_set_board_reg(PB_STATE_NO_OF_BOARD_REGS, 1, 1), -EINVAL);
+}
+
 int main(void)
 {
     const struct CMUnitTest tests[] = {
@@ -253,6 +397,9 @@ int main(void)
         cmocka_unit_test(test_a_write_syncs),
         cmocka_unit_test(test_a_primary_that_cannot_be_read_falls_back),
         cmocka_unit_test(test_no_copy_can_be_read),
+        cmocka_unit_test(test_another_policys_state_is_refused),
+        cmocka_unit_test(test_a_write_keeps_the_rest_of_the_block),
+        cmocka_unit_test(test_the_operations_and_their_errors),
     };
 
     return cmocka_run_group_tests(tests, group_setup, group_teardown);

@@ -276,6 +276,8 @@ pb_unit_test(test_pbstate_core SOURCES
 # libpbstate, the OS's side of the A/B state (boot.md 3.7), on files
 pb_unit_test(test_pbstate SOURCES
     ${PROJECT_SOURCE_DIR}/tools/pbstate/src/pbstate.c
+    ${PROJECT_SOURCE_DIR}/tools/pbstate/src/pbstate_ab.c
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
 target_include_directories(test_pbstate PRIVATE ${PROJECT_SOURCE_DIR}/tools/pbstate/src)
 

@@ -230,6 +230,9 @@ The host tools (`pip install punchboot`):
   exited 0.
 - `-s a -c N` gives N attempts from 256 on, and `-w I V` with a V that isn't a number exits 22.
 - A read doesn't `sync()`, and `libpbstate.so.0` doesn't export `crc32`.
+- The state names the boot policy that keeps it, in bytes that were reserved and zero: zero is
+  A/B, so every state written before is A/B's (D-110). On another policy's state the A/B commands
+  and functions fail with `ENOTSUP` and write nothing; the board registers work as before.
 
 ### What the next stage sees change
 

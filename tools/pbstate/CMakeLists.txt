@@ -34,15 +34,26 @@ set(PB_STATE_BACKUP_PART "DEFAULT" CACHE STRING "Default backup partition")
 # @ONLY "Restrict variable replacement to references of the form @VAR@"
 configure_file(src/pbstate.pc.in pbstate.pc @ONLY)
 
+# The state's block and its two copies are pb's own code, the core that pb
+# has too (boot.md 3.7); A/B's operations are freestanding, for a bare
+# metal application as well
 set(LIB_SRC_FILES
     ../../src/lib/crc.c
+    ../../src/boot/pbstate_core.c
+    src/pbstate_ab.c
     src/pbstate.c
 )
 
 # pb's crc32() is the library's own and not zlib's, which has the same name
 # and other results: hidden, so that a program that loads zlib too gets
-# zlib's, and the library its own. The ABI is pbstate.h's functions
-set_source_files_properties(../../src/lib/crc.c PROPERTIES COMPILE_OPTIONS -fvisibility=hidden)
+# zlib's, and the library its own. The ABI is pbstate.h's functions: the
+# core and A/B's operations are hidden too
+set_source_files_properties(
+    ../../src/lib/crc.c
+    ../../src/boot/pbstate_core.c
+    src/pbstate_ab.c
+    PROPERTIES COMPILE_OPTIONS -fvisibility=hidden
+)
 
 set(LIB_PUBLIC_HEADERS
     src/pbstate.h

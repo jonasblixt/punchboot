@@ -39,7 +39,10 @@ their UUIDs; it must not write them but through `pbstate`.
 ## 3. The OS's side: pbstate
 
 `pbstate` (`tools/pbstate`) reads and writes the state; `libpbstate` is the same as a library.
-It is given the two state partitions' devices:
+The block and its two copies are handled by the code pb has, the state's core
+(`boot/pbstate_core.h`), and A/B's operations are in `pbstate_ab.c`; both are freestanding, and
+an application without an OS builds them over its own storage (`testbench/simple/src/pbstate.c`).
+The tool is given the two state partitions' devices:
 
 ```sh
 pbstate -p /dev/mmcblk0p5 -b /dev/mmcblk0p6 -i      # print the state
@@ -106,5 +109,5 @@ yet activated.
 
 ## 7. Not yet
 
-`pbstate` handles A/B only, and pb and `pbstate` each have their own code for the state
-(`boot.md` 3.7).
+`pbstate`'s commands are A/B's: it has none for a state that another policy keeps, and
+refuses A/B's on it (`boot.md` 3.7). The board registers it reads and writes on any state.
