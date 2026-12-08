@@ -364,14 +364,26 @@ static void state(void)
     VALUE(PB_STATE_ERROR_A_ROLLBACK);
     VALUE(PB_STATE_ERROR_B_ROLLBACK);
 
+    VALUE(PB_STATE_POLICY_AREA_OFFSET);
+    VALUE(PB_STATE_POLICY_AREA_SIZE);
+    HEX(PB_STATE_POLICY_AB);
+    HEX(PB_STATE_POLICY_BOARD);
+
     STRUCT(pb_boot_state);
     FIELD(pb_boot_state, magic);
     FIELD(pb_boot_state, enable);
     FIELD(pb_boot_state, verified);
     FIELD(pb_boot_state, remaining_boot_attempts);
     FIELD(pb_boot_state, error);
+    FIELD(pb_boot_state, policy);
     FIELD(pb_boot_state, board_regs);
     FIELD(pb_boot_state, crc);
+
+    STRUCT(pb_ab_state);
+    FIELD(pb_ab_state, enable);
+    FIELD(pb_ab_state, verified);
+    FIELD(pb_ab_state, remaining_boot_attempts);
+    FIELD(pb_ab_state, error);
 }
 
 int main(void)

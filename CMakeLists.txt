@@ -164,6 +164,7 @@ set(PB_CORE_SOURCES
     src/slc.c
     src/wire.c
     src/boot/ab_state.c
+    src/boot/pbstate_core.c
     src/boot/boot.c
     src/boot/policy.c
     src/boot/policy_chain.c

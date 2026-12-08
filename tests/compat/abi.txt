@@ -269,11 +269,21 @@ value PB_STATE_A_VERIFIED 1
 value PB_STATE_B_VERIFIED 2
 value PB_STATE_ERROR_A_ROLLBACK 1
 value PB_STATE_ERROR_B_ROLLBACK 2
+value PB_STATE_POLICY_AREA_OFFSET 4
+value PB_STATE_POLICY_AREA_SIZE 256
+value PB_STATE_POLICY_AB 0x00000000
+value PB_STATE_POLICY_BOARD 0x80000000
 struct pb_boot_state 512
 field pb_boot_state.magic 0 4
 field pb_boot_state.enable 4 4
 field pb_boot_state.verified 8 4
 field pb_boot_state.remaining_boot_attempts 12 4
 field pb_boot_state.error 16 4
+field pb_boot_state.policy 260 4
 field pb_boot_state.board_regs 492 16
 field pb_boot_state.crc 508 4
+struct pb_ab_state 16
+field pb_ab_state.enable 0 4
+field pb_ab_state.verified 4 4
+field pb_ab_state.remaining_boot_attempts 8 4
+field pb_ab_state.error 12 4

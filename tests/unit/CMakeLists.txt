@@ -237,6 +237,7 @@ pb_unit_test(test_fuse_bio SOURCES
 pb_unit_test(test_ab_state SOURCES
     ${PROJECT_SOURCE_DIR}/src/bio.c
     ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
 
 # A/B's speculative mode (boot.md 3.6) isn't in pb-host: host_defconfig has no
@@ -247,6 +248,7 @@ pb_unit_test(test_ab_state SOURCES
 add_executable(test_ab_state_speculative test_ab_state.c
     ${PROJECT_SOURCE_DIR}/src/bio.c
     ${PROJECT_SOURCE_DIR}/src/boot/ab_state.c
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
 )
 target_compile_definitions(test_ab_state_speculative PRIVATE CONFIG_BOOT_AB_SPECULATIVE=1)
 target_include_directories(test_ab_state_speculative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -262,6 +264,12 @@ add_test(
             ${PROJECT_SOURCE_DIR}
 )
 set_tests_properties(unit.ab_speculative_kconfig PROPERTIES LABELS unit TIMEOUT 60)
+
+# The core of pbstate, which pb and the OS's side share (boot.md 3.7), on two
+# copies in memory
+pb_unit_test(test_pbstate_core SOURCES
+    ${PROJECT_SOURCE_DIR}/src/boot/pbstate_core.c
+)
 
 # libpbstate, the OS's side of the A/B state (boot.md 3.7), on files
 pb_unit_test(test_pbstate SOURCES
