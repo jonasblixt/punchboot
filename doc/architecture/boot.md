@@ -168,9 +168,10 @@ Argument : the board's data for the policy
 Return   : int, PB_OK or -PB_ERR_*
 ```
 
-Called by `board_setup()`, after the partition table; it can run more than once. Reads and
-repairs the policy's state, and marks its candidates bootable (`BIO_FLAG_BOOTABLE`): only
-they can be booted, also by `boot part`. Failure: `board.md` 2.1.
+Called by `board_setup()`, after the partition table; it can run more than once. Sets the
+policy up from the board's data: it marks the partitions the board named for it as boot sources
+(`BIO_FLAG_BOOTABLE`), and a policy with state reads it. Only those partitions can be booted,
+also by `boot part`. Failure: `board.md` 2.1.
 
 ### 3.2 Function : boot_policy_next() [mandatory]
 
