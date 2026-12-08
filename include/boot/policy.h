@@ -25,8 +25,41 @@
 #include <uuid.h>
 
 /**
- * How a boot was chosen, for the handover (boot.md 5.6). The values are
- * boot_mode's in pb's structure.
+ * How the candidate that is booted was chosen. The next stage reads it from
+ * the handover (boot.md 5.6): "normal", "fallback" or "speculative" in the
+ * device tree's pb,boot-mode, and boot_mode in pb's structure, whose values
+ * these are. It says whether the system that runs is the one the policy's
+ * configuration or state names, or one that was booted in its place.
+ *
+ * Every image is verified the same way, whatever the mode.
+ *
+ * BOOT_POLICY_MODE_NORMAL: the policy's first candidate of this boot.
+ *   - The fixed policy's partition, always.
+ *   - A chain's first partition.
+ *   - A/B's enabled slot, verified or on trial with attempts left. The slot
+ *     a rollback just enabled as well: the state names it now.
+ *   - A partition a host named ('boot part <uuid>') and an image a host sent
+ *     ('boot bpak'). The policy isn't asked for those: the core says normal.
+ *
+ * BOOT_POLICY_MODE_FALLBACK: another candidate, because the first couldn't
+ * be booted in this boot. Nothing is written for it, so the next boot
+ * starts with the first one again.
+ *   - A chain's second partition, after the first didn't load or verify,
+ *     and every partition after it.
+ *   - A/B: System A is enabled and doesn't verify, System B is verified
+ *     (confirmed by the OS) and is booted.
+ *   - A/B: the verified slot, booted in a trial's place because the trial's
+ *     attempt couldn't be written (boot.md 3.2).
+ *
+ * BOOT_POLICY_MODE_SPECULATIVE: A/B only, with BOOT_AB_SPECULATIVE (boot.md
+ * 3.6). No slot is viable, and a slot the OS hasn't confirmed is booted to
+ * keep the device reachable for an update.
+ *   - Nothing is enabled (a blank or lost state): System A, then the slots
+ *     take turns, one per boot.
+ *   - The enabled slot is a trial without attempts left and the other slot
+ *     isn't verified: the other slot.
+ *   - The enabled slot failed in this boot and the other isn't verified:
+ *     the other slot, for this boot only.
  */
 enum boot_policy_mode {
     BOOT_POLICY_MODE_NORMAL = 0, /*!< The first candidate of the boot */
@@ -57,7 +90,38 @@ struct boot_policy_ops {
      */
     int (*next)(uuid_t part_uu);
 
-    /** The result of the attempt with the candidate 'part_uu' */
+    /**
+     * The result of the attempt with the candidate that 'next' handed out
+     * last. The core calls it once for every candidate, after the attempt:
+     * the load, the verification and the handover's prepare (boot.md 2). It
+     * isn't called for a partition a host named or an image a host sent.
+     *
+     * PB_OK: this candidate is the one that is booted. The core asks for no
+     * more, and the candidates start over: the next call of 'next' is
+     * another boot's first. What comes after it (late_boot(), the lockdown,
+     * the jump) isn't reported. Anything else is the attempt's error, and
+     * the core calls 'next' again.
+     *
+     * A chain of two partitions whose first doesn't verify:
+     *
+     *   next()                  PB_OK, the first partition, mode normal
+     *   report(first, error)    it failed
+     *   next()                  PB_OK, the second, mode fallback
+     *   report(second, PB_OK)   it is booted
+     *
+     * And when the second fails too: report(second, error), then next()
+     * answers -PB_ERR_NOT_FOUND, and the boot fails with the first
+     * candidate's error.
+     *
+     * The policies in the tree write nothing here. A/B writes what a
+     * decision changes in 'next', before the load, so that a hang during
+     * the load counts (boot.md 3.2). A policy that keeps something per
+     * candidate, a count of failures for example, writes it here (boot.md
+     * 3.3).
+     *
+     * @param[in] part_uu The candidate
+     * @param[in] result PB_OK, or the attempt's error
+     */
     void (*report)(const uuid_t part_uu, int result);
 
     /** How the candidate that 'next' handed out last was chosen */
