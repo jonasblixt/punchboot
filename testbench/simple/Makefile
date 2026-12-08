@@ -27,15 +27,18 @@ SIZE := $(CROSS_COMPILE)size
 
 CFLAGS := $(CPU_FLAGS) -Os -g -std=c11 -ffreestanding -nostdlib -fno-builtin \
 	-ffunction-sections -fdata-sections -Wall -Wextra -Werror \
-	-I$(TOP)/src -I$(PB)/include \
+	-I$(TOP)/src -I$(PB)/include -I$(PB)/tools/pbstate/src \
 	-DAPP_BOARD='"$(BOARD)"' -DAPP_NUM_IRQS=$(APP_NUM_IRQS) \
 	-DAPP_LOAD_ADDR=$(APP_LOAD_ADDR) -DAPP_HOLD_MS=$(APP_HOLD_MS) \
 	-DAPP_BOOT_RUNS=$(APP_BOOT_RUNS) \
 	-DAPP_HO_REGION_BASE=$(APP_HO_REGION_BASE) -DAPP_HO_REGION_SIZE=$(APP_HO_REGION_SIZE)
 LDFLAGS := $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -T$(TOP)/board/$(BOARD)/link.ld -lgcc
 
+# pb's state is read and written with pb's own code: the state's core and,
+# from the OS's library, A/B's operations (doc/architecture/boot.md 3.7)
 SRCS := $(TOP)/src/start.S $(TOP)/src/main.c $(TOP)/src/pbstate.c \
-	$(TOP)/board/$(BOARD)/board.c $(PB)/src/lib/crc.c $(BOARD_SRCS)
+	$(TOP)/board/$(BOARD)/board.c $(PB)/src/lib/crc.c \
+	$(PB)/src/boot/pbstate_core.c $(PB)/tools/pbstate/src/pbstate_ab.c $(BOARD_SRCS)
 
 mode_flags = -DAPP_MODE_NAME='"$(1)"' -DAPP_MODE_GOOD=$(if $(filter good,$(1)),1,0) \
 	-DAPP_MODE_NOVERIFY=$(if $(filter noverify,$(1)),1,0) \
