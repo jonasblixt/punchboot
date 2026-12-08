@@ -71,8 +71,9 @@ struct boot_policy;
 
 struct boot_policy_ops {
     /**
-     * Reads and repairs the policy's state and marks its candidates
-     * bootable (BIO_FLAG_BOOTABLE). It can run more than once.
+     * Sets the policy up from the board's data: marks the partitions the
+     * board named for it as boot sources (BIO_FLAG_BOOTABLE), and a policy
+     * with state reads it. It can run more than once.
      */
     int (*init)(const struct boot_policy *policy);
 
